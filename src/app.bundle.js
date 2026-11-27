@@ -2881,11 +2881,15 @@
     font-weight: 600;
     font-size: clamp(17px, 4.2vmin, 40px);
     line-height: 1.18;
-    letter-spacing: 0.015em;
+    letter-spacing: 0;          /* the clock does not track its glyphs */
     text-align: center;
-    white-space: nowrap;
+    max-width: min(100%, 24ch);  /* long phrases break onto a second line */
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
@@ -2933,7 +2937,11 @@
       const dir = THEME.light && THEME.light.dir || [1, 1];
       const off = short * (clock.shadowOffset || 0);
       const blur = short * (clock.shadowBlur || 0);
-      el.style.textShadow = (-dir[0] * off).toFixed(1) + "px " + (-dir[1] * off).toFixed(1) + "px " + blur.toFixed(1) + "px " + (clock.shadow || "rgba(8,34,36,") + ((_a = clock.shadowAlpha) != null ? _a : 0.62) + ")";
+      const rf = short * 22e-4;
+      const shift = (v) => (-v).toFixed(1) + "px ";
+      const dark = shift(dir[0] * off) + shift(dir[1] * off) + blur.toFixed(1) + "px " + (clock.shadow || "rgba(8,34,36,") + ((_a = clock.shadowAlpha) != null ? _a : 0.62) + ")";
+      const reflection = shift(dir[0] * rf) + shift(dir[1] * rf) + "0 rgba(150,220,215,0.20)";
+      el.style.textShadow = dark + ", " + reflection;
     }
     function render(rotate) {
       const hour = nowHour();

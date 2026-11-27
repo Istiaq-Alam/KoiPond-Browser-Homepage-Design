@@ -19,8 +19,15 @@ import { ensureTopStack, releaseTopStack } from './top-stack.js';
  *
  * ── Styling ──
  * Deliberately the clock's design, not the UI panel's: same font, weight,
- * colour and light-direction shadow (theme.js → clock), so the heading looks
- * like it belongs to the water rather than floating on top of it.
+ * colour, light-direction shadow **and** the pale cyan reflection the clock
+ * draws just behind its glyphs (clock.js), so the heading looks like it
+ * belongs to the water rather than floating on top of it.
+ *
+ * ── Two lines ──
+ * Long phrases ("The pond is quiet tonight, <name>") break onto a second line
+ * instead of being cut off: the box is capped at ~24 characters, so short
+ * greetings stay on one line and long ones split at the best word. A hard
+ * two-line cap keeps an unusually long name from growing the heading further.
  */
 
 const PHRASES = {
@@ -70,11 +77,15 @@ const CSS = `
     font-weight: 600;
     font-size: clamp(17px, 4.2vmin, 40px);
     line-height: 1.18;
-    letter-spacing: 0.015em;
+    letter-spacing: 0;          /* the clock does not track its glyphs */
     text-align: center;
-    white-space: nowrap;
+    max-width: min(100%, 24ch);  /* long phrases break onto a second line */
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;
@@ -127,15 +138,23 @@ export function createGreeting({ config }) {
         lastRotate = Date.now();
     }
 
-    /** The clock's shadow: same colour, blur and light direction, so both agree. */
+    /** The clock's shadow: same colour, blur and light direction, so both agree.
+     *  The clock also paints a pale cyan copy of its glyphs a hair further along
+     *  the light direction (clock.js `rf`); without it the heading reads as flat
+     *  UI text sitting on the pond next to a clock that sits in it. */
     function applyShadow() {
         const short = Math.min(window.innerWidth, window.innerHeight);
         const dir = (THEME.light && THEME.light.dir) || [1, 1];
         const off = short * (clock.shadowOffset || 0);
         const blur = short * (clock.shadowBlur || 0);
-        el.style.textShadow =
-            (-dir[0] * off).toFixed(1) + 'px ' + (-dir[1] * off).toFixed(1) + 'px ' +
+        const rf = short * 0.0022;      // same reflection offset as clock.js
+        const shift = v => (-v).toFixed(1) + 'px ';
+        const dark = shift(dir[0] * off) + shift(dir[1] * off) +
             blur.toFixed(1) + 'px ' + (clock.shadow || 'rgba(8,34,36,') + (clock.shadowAlpha ?? 0.62) + ')';
+        // First shadow paints on top, matching the canvas order (cyan, then the
+        // blurred dark shadow, then the glyph itself).
+        const reflection = shift(dir[0] * rf) + shift(dir[1] * rf) + '0 rgba(150,220,215,0.20)';
+        el.style.textShadow = dark + ', ' + reflection;
     }
 
     function render(rotate) {
