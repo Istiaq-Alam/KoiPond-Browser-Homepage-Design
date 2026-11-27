@@ -40,6 +40,7 @@ const TIMEZONE_OPTIONS = (() => {
 })();
 
 const FIELDS = [
+	{ key: 'userName', type: 'text', label: 'Your Name', placeholder: 'Shown in the greeting' },
 	{ key: 'showClock', type: 'bool', label: 'Show Clock' },
 	{ key: 'clockFormat', type: 'select', label: 'Clock Format', options: [{ value: 1, label: '24-hour (13:30)' }, { value: 0, label: '12-hour (1:30 PM)' }] },
 	{ key: 'clockTimezone', type: 'select', valueType: 'string', label: 'Clock Time Zone', options: TIMEZONE_OPTIONS },
@@ -93,6 +94,12 @@ const CSS = `
 #koi-settings-panel label.title { display: block; color: var(--koi-dim, #b4c0a9); margin-bottom: 4px; font-size: 12px; }
 #koi-settings-panel .row.bool label.title { margin-bottom: 0; }
 #koi-settings-panel input[type=range] { width: 100%; accent-color: var(--koi-accent, #d88796); }
+#koi-settings-panel input[type=text] {
+    width: 100%; box-sizing: border-box; background: var(--koi-panel, rgba(232,223,199,0.11));
+    color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
+    border-radius: 5px; padding: 4px 6px; font: inherit;
+}
+#koi-settings-panel input[type=text]::placeholder { color: var(--koi-dim, #b4c0a9); }
 #koi-settings-panel select {
     width: 100%; background: var(--koi-panel, rgba(232,223,199,0.11));
     color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
@@ -178,6 +185,13 @@ export function createSettingsPanel({ config }) {
 			input.min = spec.min; input.max = spec.max; input.step = spec.step;
 			row.appendChild(lab);
 			row.appendChild(input);
+		} else if (spec.type === 'text') {
+			input = document.createElement('input');
+			input.type = 'text';
+			input.placeholder = spec.placeholder || '';
+			input.autocomplete = 'off';
+			row.appendChild(lab);
+			row.appendChild(input);
 		} else {
 			input = document.createElement('select');
 			spec.options.forEach(o => {
@@ -193,6 +207,7 @@ export function createSettingsPanel({ config }) {
 
 		function commit() {
 			let v = spec.type === 'bool' ? input.checked
+				: spec.type === 'text' ? input.value
 				: spec.type === 'select' && spec.valueType === 'string' ? input.value
 				: Number(input.value);
 			writeSettings({ [configKey]: v });
