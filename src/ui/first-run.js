@@ -53,7 +53,7 @@ const CSS = `
     -webkit-backdrop-filter: blur(9px) saturate(115%);
     backdrop-filter: blur(9px) saturate(115%);
     opacity: 0;
-    transition: opacity 0.45s ease;
+    transition: opacity 0.3s ease;
 }
 #koi-welcome.in { opacity: 1; }
 #koi-welcome.revealing {
@@ -111,10 +111,11 @@ const CSS = `
      * way something lowered into water finds its level. It starts partly
      * transparent and slightly small so the drop reads as depth, not a slide. */
     opacity: 0;
-    transform: translateY(-46px) scale(0.965);
+    transform: translateY(-34px) scale(0.972);
+    /* Fast off the mark, then a short settle: the card should land, not float. */
     transition:
-        opacity 0.5s ease,
-        transform 0.85s cubic-bezier(0.16, 0.84, 0.26, 1);
+        opacity 0.26s ease,
+        transform 0.46s cubic-bezier(0.2, 0.92, 0.24, 1);
     will-change: transform, opacity;
 }
 #koi-welcome.in #koi-welcome-card { opacity: 1; transform: none; }
@@ -131,14 +132,14 @@ const CSS = `
 #koi-welcome-input,
 #koi-welcome .actions {
     opacity: 0;
-    transform: translateY(-8px);
-    transition: opacity 0.5s ease, transform 0.6s cubic-bezier(0.16, 0.84, 0.26, 1);
+    transform: translateY(-6px);
+    transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.2, 0.92, 0.24, 1);
 }
-#koi-welcome.in .eyebrow { opacity: 1; transform: none; transition-delay: 0.04s; }
-#koi-welcome.in h2 { opacity: 1; transform: none; transition-delay: 0.09s; }
-#koi-welcome.in .sub { opacity: 1; transform: none; transition-delay: 0.14s; }
-#koi-welcome.in #koi-welcome-input { opacity: 1; transform: none; transition-delay: 0.19s; }
-#koi-welcome.in .actions { opacity: 1; transform: none; transition-delay: 0.24s; }
+#koi-welcome.in .eyebrow { opacity: 1; transform: none; transition-delay: 0.02s; }
+#koi-welcome.in h2 { opacity: 1; transform: none; transition-delay: 0.05s; }
+#koi-welcome.in .sub { opacity: 1; transform: none; transition-delay: 0.08s; }
+#koi-welcome.in #koi-welcome-input { opacity: 1; transform: none; transition-delay: 0.11s; }
+#koi-welcome.in .actions { opacity: 1; transform: none; transition-delay: 0.14s; }
 #koi-welcome.leaving .eyebrow,
 #koi-welcome.leaving h2,
 #koi-welcome.leaving .sub,
@@ -432,7 +433,7 @@ export function createFirstRun({ config }) {
         scrim.classList.add('in');
         window.setTimeout(() => {
             try { input.focus({ preventScroll: true }); } catch (e) { /* not focusable yet */ }
-        }, reduceMotion ? 40 : 380);
+        }, reduceMotion ? 40 : 240);
     }));
 
     function dispose() {
