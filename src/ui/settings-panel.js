@@ -1,7 +1,7 @@
 /**
  * On-screen settings panel — the gear that was missing.
  *
- * project.json already declares 11 real properties, platform/properties.js already
+ * project.json already declares the same real properties, platform/properties.js already
  * knows how to apply them, and storage/settings-store.js already persists them in
  * localStorage (its own comment says: "the standalone app has no host panel, so the
  * settings window writes to localStorage"). What did not exist was that window:
@@ -18,8 +18,31 @@
  */
 import { readSettings, writeSettings, clearSettings } from '../storage/settings-store.js';
 
+// The full IANA list keeps the setting honest across DST changes (fixed UTC
+// offsets would be wrong twice a year). Older browsers without supportedValuesOf
+// fall back to a short list of common zones; Local time is always first.
+const FALLBACK_TIMEZONES = [
+	'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
+	'America/Sao_Paulo', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Moscow',
+	'Asia/Dubai', 'Asia/Kolkata', 'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul',
+	'Asia/Singapore', 'Australia/Sydney', 'Pacific/Auckland'
+];
+const TIMEZONE_OPTIONS = (() => {
+	let zones = [];
+	try {
+		if (Intl.supportedValuesOf) zones = Intl.supportedValuesOf('timeZone');
+	} catch (e) { /* use the fallback list below */ }
+	if (!zones.length) zones = FALLBACK_TIMEZONES.slice();
+	if (!zones.includes('UTC')) zones.unshift('UTC');
+	return [{ value: '', label: 'Local time' }].concat(
+		zones.map(zone => ({ value: zone, label: zone }))
+	);
+})();
+
 const FIELDS = [
 	{ key: 'showClock', type: 'bool', label: 'Show Clock' },
+	{ key: 'clockFormat', type: 'select', label: 'Clock Format', options: [{ value: 1, label: '24-hour (13:30)' }, { value: 0, label: '12-hour (1:30 PM)' }] },
+	{ key: 'clockTimezone', type: 'select', valueType: 'string', label: 'Clock Time Zone', options: TIMEZONE_OPTIONS },
 	{ key: 'dayCycle', type: 'bool', label: 'Light Follows Real Time' },
 	{ key: 'nightDim', type: 'range', label: 'Night Dimming', min: 0, max: 1.3, step: 0.01, sub: true },
 	{ key: 'idleEvents', type: 'bool', label: 'Falling Leaves & Petals' },
@@ -170,7 +193,7 @@ export function createSettingsPanel({ config }) {
 
 		function commit() {
 			let v = spec.type === 'bool' ? input.checked
-				: spec.type === 'select' ? Number(input.value)
+				: spec.type === 'select' && spec.valueType === 'string' ? input.value
 				: Number(input.value);
 			writeSettings({ [configKey]: v });
 			if (window.wallpaperPropertyListener) {
@@ -197,7 +220,17 @@ export function createSettingsPanel({ config }) {
 			const v = config[key];
 			if (v === undefined) continue;
 			if (spec.type === 'bool') input.checked = !!v;
-			else input.value = v;
+			else {
+				input.value = v;
+				// A host may set a valid alias that is not in this browser's list; keep
+				// it visible instead of silently falling back to the first option.
+				if (spec.type === 'select' && input.value !== String(v) && v !== '') {
+					const opt = document.createElement('option');
+					opt.value = v; opt.textContent = v;
+					input.appendChild(opt);
+					input.value = v;
+				}
+			}
 		}
 		updateSubRows();
 	}

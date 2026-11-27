@@ -31,7 +31,7 @@ export function registerBuiltins({ creatures, features, context }) {
 
     // ── Feature: clock (the hud layer, sunk under the water) ──
     features.register({ id: 'clock', title: 'Clock', create: () => {
-        const clock = createClock({ viewport: context.viewport });
+        const clock = createClock({ viewport: context.viewport, config: context.config });
         let on = true;
         return {
             // Draws only when both are on: the feature switch (setFeature) × the host

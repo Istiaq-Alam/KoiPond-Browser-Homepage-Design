@@ -33,6 +33,12 @@ export const DEFAULT_SETTINGS = {
     // want text on their wallpaper can turn it off in the host properties panel
     // or the in-page settings panel (it only stops drawing; nothing is unloaded).
     showClock: true,
+    // Clock format: 1 = 24-hour (13:30), 0 = 12-hour (1:30 PM). The default keeps
+    // the original 24-hour look; change it in the in-page settings panel or host.
+    clockFormat: 1,
+    // Time zone for the clock: '' follows the desktop's local time; any IANA
+    // zone (for example 'Asia/Tokyo') shows that zone's time and date instead.
+    clockTimezone: '',
 
     // Day phases (2026-09-26): make sky colour and light direction follow the
     // real clock. **On by default** (user decision) — it agrees with the clock in

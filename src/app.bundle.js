@@ -316,6 +316,12 @@
     // want text on their wallpaper can turn it off in the host properties panel
     // or the in-page settings panel (it only stops drawing; nothing is unloaded).
     showClock: true,
+    // Clock format: 1 = 24-hour (13:30), 0 = 12-hour (1:30 PM). The default keeps
+    // the original 24-hour look; change it in the in-page settings panel or host.
+    clockFormat: 1,
+    // Time zone for the clock: '' follows the desktop's local time; any IANA
+    // zone (for example 'Asia/Tokyo') shows that zone's time and date instead.
+    clockTimezone: "",
     // Day phases (2026-09-26): make sky colour and light direction follow the
     // real clock. **On by default** (user decision) — it agrees with the clock in
     // the pond (at 22:07 the water really does look like night). Turn it off in
@@ -2453,9 +2459,19 @@
     for (const [k, v] of Object.entries(flat || {})) out[k] = { value: v };
     return out;
   }
+  function canonicalTimeZone(value) {
+    if (typeof value !== "string") return null;
+    const zone = value.trim();
+    if (!zone) return "";
+    try {
+      return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+    } catch (e) {
+      return null;
+    }
+  }
   function attachProperties(config, syncKois) {
     const previous = window.wallpaperPropertyListener, previousLively = window.livelyPropertyListener;
-    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3] };
+    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3], clockFormat: [0, 1] };
     const applyUserProperties = (properties) => {
       for (const [key, property] of Object.entries(properties || {})) {
         if (!(key in config) || !property || !("value" in property)) continue;
@@ -2465,9 +2481,15 @@
           if (!Number.isFinite(value)) continue;
           const [min, max] = numeric[key];
           value = Math.max(min, Math.min(max, value));
-          if (key === "fishCount" || key === "weather") value = Math.round(value);
+          if (key === "fishCount" || key === "weather" || key === "clockFormat") value = Math.round(value);
         } else if (typeof config[key] === "boolean") {
           if (typeof value !== "boolean") continue;
+        } else if (typeof config[key] === "string") {
+          if (typeof value !== "string") continue;
+          if (key === "clockTimezone") {
+            value = canonicalTimeZone(value);
+            if (value === null) continue;
+          }
         } else continue;
         config[key] = value;
         if (key === "fishCount") syncKois();
@@ -2490,8 +2512,42 @@
   }
 
   // src/ui/settings-panel.js
+  var FALLBACK_TIMEZONES = [
+    "UTC",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Sao_Paulo",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Berlin",
+    "Europe/Moscow",
+    "Asia/Dubai",
+    "Asia/Kolkata",
+    "Asia/Shanghai",
+    "Asia/Tokyo",
+    "Asia/Seoul",
+    "Asia/Singapore",
+    "Australia/Sydney",
+    "Pacific/Auckland"
+  ];
+  var TIMEZONE_OPTIONS = (() => {
+    let zones = [];
+    try {
+      if (Intl.supportedValuesOf) zones = Intl.supportedValuesOf("timeZone");
+    } catch (e) {
+    }
+    if (!zones.length) zones = FALLBACK_TIMEZONES.slice();
+    if (!zones.includes("UTC")) zones.unshift("UTC");
+    return [{ value: "", label: "Local time" }].concat(
+      zones.map((zone) => ({ value: zone, label: zone }))
+    );
+  })();
   var FIELDS = [
     { key: "showClock", type: "bool", label: "Show Clock" },
+    { key: "clockFormat", type: "select", label: "Clock Format", options: [{ value: 1, label: "24-hour (13:30)" }, { value: 0, label: "12-hour (1:30 PM)" }] },
+    { key: "clockTimezone", type: "select", valueType: "string", label: "Clock Time Zone", options: TIMEZONE_OPTIONS },
     { key: "dayCycle", type: "bool", label: "Light Follows Real Time" },
     { key: "nightDim", type: "range", label: "Night Dimming", min: 0, max: 1.3, step: 0.01, sub: true },
     { key: "idleEvents", type: "bool", label: "Falling Leaves & Petals" },
@@ -2631,7 +2687,7 @@
       panel.appendChild(row);
       controls[configKey] = { input, spec };
       function commit() {
-        let v = spec.type === "bool" ? input.checked : spec.type === "select" ? Number(input.value) : Number(input.value);
+        let v = spec.type === "bool" ? input.checked : spec.type === "select" && spec.valueType === "string" ? input.value : Number(input.value);
         writeSettings({ [configKey]: v });
         if (window.wallpaperPropertyListener) {
           window.wallpaperPropertyListener.applyUserProperties({ [configKey]: { value: v } });
@@ -2653,7 +2709,16 @@
         const v = config[key];
         if (v === void 0) continue;
         if (spec.type === "bool") input.checked = !!v;
-        else input.value = v;
+        else {
+          input.value = v;
+          if (spec.type === "select" && input.value !== String(v) && v !== "") {
+            const opt = document.createElement("option");
+            opt.value = v;
+            opt.textContent = v;
+            input.appendChild(opt);
+            input.value = v;
+          }
+        }
       }
       updateSubRows();
     }
@@ -3166,16 +3231,55 @@
   // src/features/clock.js
   var lx3 = () => THEME.light.dir[0];
   var ly3 = () => THEME.light.dir[1];
-  function createClock({ viewport }) {
+  function createClock({ viewport, config }) {
     let clockTime = "", clockDate = "", clockStamp = "";
+    let zoneFormatter = null, zoneFormatterKey = "";
     function refreshClockText() {
       const d = /* @__PURE__ */ new Date();
-      const stamp = d.getFullYear() + "/" + d.getMonth() + "/" + d.getDate() + " " + d.getHours() + ":" + d.getMinutes();
+      const timezone = config && typeof config.clockTimezone === "string" ? config.clockTimezone : "";
+      const use24 = !config || Number(config.clockFormat) !== 0;
+      const stamp = d.getFullYear() + "/" + d.getMonth() + "/" + d.getDate() + " " + d.getHours() + ":" + d.getMinutes() + "|" + (timezone || "local") + (use24 ? " 24" : " 12");
       if (stamp === clockStamp) return;
       clockStamp = stamp;
-      const hh = String(d.getHours()).padStart(2, "0");
-      const mm = String(d.getMinutes()).padStart(2, "0");
-      clockTime = hh + ":" + mm;
+      let hours = d.getHours(), minutes = d.getMinutes(), day = d.getDate();
+      let monthName = "", weekdayName = "";
+      if (timezone) {
+        if (timezone !== zoneFormatterKey) {
+          zoneFormatterKey = timezone;
+          try {
+            zoneFormatter = new Intl.DateTimeFormat("en-US", {
+              timeZone: timezone,
+              month: "long",
+              day: "numeric",
+              weekday: "long",
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23"
+            });
+          } catch (e) {
+            zoneFormatter = null;
+          }
+        }
+        if (zoneFormatter) {
+          const parts = {};
+          for (const part of zoneFormatter.formatToParts(d)) parts[part.type] = part.value;
+          if (parts.hour !== void 0 && parts.minute !== void 0) {
+            hours = Number(parts.hour) % 24;
+            minutes = Number(parts.minute);
+            day = Number(parts.day);
+            monthName = parts.month;
+            weekdayName = parts.weekday;
+          }
+        }
+      }
+      const mm = String(minutes).padStart(2, "0");
+      let hh = String(hours).padStart(2, "0");
+      let suffix = "";
+      if (!use24) {
+        hh = String(hours % 12 || 12);
+        suffix = hours < 12 ? " AM" : " PM";
+      }
+      clockTime = hh + ":" + mm + suffix;
       const months = [
         "January",
         "February",
@@ -3191,7 +3295,7 @@
         "December"
       ];
       const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-      clockDate = months[d.getMonth()] + " " + d.getDate() + "  " + weekdays[d.getDay()];
+      clockDate = monthName && weekdayName ? monthName + " " + day + "  " + weekdayName : months[d.getMonth()] + " " + d.getDate() + "  " + weekdays[d.getDay()];
     }
     function drawClock(g) {
       const T = THEME.clock;
@@ -4084,7 +4188,7 @@
     });
     creatures.register({ id: "koi-fish", title: "Koi", create: koiKind.create, exports: koiKind });
     features.register({ id: "clock", title: "Clock", create: () => {
-      const clock = createClock({ viewport: context.viewport });
+      const clock = createClock({ viewport: context.viewport, config: context.config });
       let on = true;
       return {
         // Draws only when both are on: the feature switch (setFeature) × the host

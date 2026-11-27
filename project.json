@@ -22,7 +22,11 @@
 				"ui_water_hue" : "Water Color Hue",
 				"ui_weather" : "Weather",
 				"ui_weather_clear" : "Clear",
-				"ui_weather_rain" : "Rain"
+				"ui_weather_rain" : "Rain",
+				"ui_clock_format" : "Clock Format",
+				"ui_clock_format_24" : "24-hour (13:30)",
+				"ui_clock_format_12" : "12-hour (1:30 PM)",
+				"ui_clock_timezone" : "Clock Time Zone"
 			},
 			"zh-chs" : 
 			{
@@ -40,7 +44,11 @@
 				"ui_water_hue" : "水色",
 				"ui_weather" : "天气",
 				"ui_weather_clear" : "晴",
-				"ui_weather_rain" : "雨"
+				"ui_weather_rain" : "雨",
+				"ui_clock_format" : "时钟格式",
+				"ui_clock_format_24" : "24 小时制 (13:30)",
+				"ui_clock_format_12" : "12 小时制 (1:30 PM)",
+				"ui_clock_timezone" : "时钟时区"
 			}
 		},
 		"properties" : 
@@ -157,6 +165,33 @@
 				"text" : "ui_show_clock",
 				"type" : "bool",
 				"value" : true
+			},
+			"clockFormat" : 
+			{
+				"index" : 13,
+				"options" : 
+				[
+					{
+						"label" : "ui_clock_format_24",
+						"value" : 1
+					},
+					{
+						"label" : "ui_clock_format_12",
+						"value" : 0
+					}
+				],
+				"order" : 113,
+				"text" : "ui_clock_format",
+				"type" : "combo",
+				"value" : 1
+			},
+			"clockTimezone" : 
+			{
+				"index" : 14,
+				"order" : 114,
+				"text" : "ui_clock_timezone",
+				"type" : "text",
+				"value" : ""
 			},
 			"waterHue" : 
 			{

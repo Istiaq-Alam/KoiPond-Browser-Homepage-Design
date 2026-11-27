@@ -9,20 +9,61 @@ import { THEME } from '../shared/legacy-assets.js';
 const lx = () => THEME.light.dir[0];
 const ly = () => THEME.light.dir[1];
 
-export function createClock({ viewport }) {
+export function createClock({ viewport, config }) {
 let clockTime = '', clockDate = '', clockStamp = '';
+let zoneFormatter = null, zoneFormatterKey = '';
 function refreshClockText() {
     const d = new Date();
-    const stamp = d.getFullYear() + '/' + d.getMonth() + '/' + d.getDate() + ' ' + d.getHours() + ':' + d.getMinutes();
+    // Include format and time zone in the stamp so either change updates the
+    // text immediately instead of waiting for the next minute.
+    const timezone = config && typeof config.clockTimezone === 'string' ? config.clockTimezone : '';
+    const use24 = !config || Number(config.clockFormat) !== 0;
+    const stamp = d.getFullYear() + '/' + d.getMonth() + '/' + d.getDate() + ' ' + d.getHours() + ':' + d.getMinutes()
+        + '|' + (timezone || 'local') + (use24 ? ' 24' : ' 12');
     if (stamp === clockStamp) return;          // Recompute once a minute instead of formatting every frame
     clockStamp = stamp;
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    clockTime = hh + ':' + mm;
+
+    // Local time is the default; a configured IANA zone uses DST-aware browser
+    // formatting, and its date line follows the same zone as the time.
+    let hours = d.getHours(), minutes = d.getMinutes(), day = d.getDate();
+    let monthName = '', weekdayName = '';
+    if (timezone) {
+        if (timezone !== zoneFormatterKey) {
+            zoneFormatterKey = timezone;
+            try {
+                zoneFormatter = new Intl.DateTimeFormat('en-US', {
+                    timeZone: timezone, month: 'long', day: 'numeric', weekday: 'long',
+                    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+                });
+            } catch (e) { zoneFormatter = null; }
+        }
+        if (zoneFormatter) {
+            const parts = {};
+            for (const part of zoneFormatter.formatToParts(d)) parts[part.type] = part.value;
+            if (parts.hour !== undefined && parts.minute !== undefined) {
+                hours = Number(parts.hour) % 24;
+                minutes = Number(parts.minute);
+                day = Number(parts.day);
+                monthName = parts.month;
+                weekdayName = parts.weekday;
+            }
+        }
+    }
+
+    const mm = String(minutes).padStart(2, '0');
+    let hh = String(hours).padStart(2, '0');
+    let suffix = '';
+    if (!use24) {
+        hh = String(hours % 12 || 12);
+        suffix = hours < 12 ? ' AM' : ' PM';
+    }
+    clockTime = hh + ':' + mm + suffix;
     const months = ['January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'];
     const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    clockDate = months[d.getMonth()] + ' ' + d.getDate() + '  ' + weekdays[d.getDay()];
+    clockDate = monthName && weekdayName
+        ? monthName + ' ' + day + '  ' + weekdayName
+        : months[d.getMonth()] + ' ' + d.getDate() + '  ' + weekdays[d.getDay()];
 }
 
 function drawClock(g) {

@@ -43,6 +43,104 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
 3. Click the gear in the bottom-left to adjust the pond, if you want to.
 4. Optional: press `F11` for fullscreen.
 
+## One-command installer (Linux)
+
+`install-homepage.sh` automates the manual steps in the next section. It scans the
+machine for supported browsers, lets you pick one, copies the page to a stable
+folder, serves it on a loopback-only port, sets the homepage and Home button in that
+browser's own profile settings and points new tabs at the pond. Homepage and Home
+button remain ordinary settings you can change at any time. Chromium-family
+browsers have no user setting for a custom new-tab URL, so the installer adds one
+minimal policy key (`NewTabPageLocation`) for that page only. It deliberately does
+not touch the "on startup" setting, so "open the previous tabs" keeps working.
+Firefox has no new-tab policy; the installer points you at the *New Tab Override*
+extension there.
+
+```bash
+./install-homepage.sh
+```
+
+Requirements are `python3`, `curl` and `sudo`. `figlet` and `lolcat` are optional
+and only affect the banner; the ANSI Shadow figlet font is bundled in
+`assets/fonts/`. `sudo` is used for the new-tab policy and to clear policy files
+left by older installer versions. Without `sudo`, the homepage still installs but
+new tabs keep the browser's normal page.
+
+### Picker controls
+
+The browser picker opens on the alternate screen. Keyboard, mouse and wheel all
+work:
+
+| Input | Action |
+| --- | --- |
+| `Up` / `Down`, `j` / `k`, mouse wheel | Move the highlight |
+| `Enter`, `Space`, left click on a row | Select the browser |
+| `q` | Quit without changing anything |
+
+When stdin is not a terminal (CI, piped input) or `--browser` is passed, the
+installer falls back to the numbered prompt.
+
+### What it changes
+
+| Item | Location |
+| --- | --- |
+| Page copy | `~/.local/share/koi-pond` |
+| Local server | `http://127.0.0.1:8787/`, started by `~/.config/systemd/user/koi-pond.service` |
+| Chromium-family settings | `<profile>/Preferences`: `homepage`, `homepage_is_newtabpage`, `browser.show_home_button` |
+| Chromium-family new tab | `/etc/<browser>/policies/managed/koi-pond.json`: `NewTabPageLocation` only |
+| Firefox settings | `<profile>/prefs.js`: `browser.startup.homepage` |
+
+Only those keys are written; every other preference, including your "On startup"
+choice, stays as it was. A copy of the file is kept next to it as
+`Preferences.koi-backup` or `prefs.js.koi-backup` so the uninstaller can put the
+previous homepage back. The installer edits the default or most recently used
+profile.
+
+Chrome, Chromium and Edge have no user setting for a custom new-tab URL; the
+supported way is the managed `NewTabPageLocation` policy. The installer writes a
+single-key policy file, so the homepage, Home button and startup setting stay
+editable, but the new-tab URL itself cannot be changed in Settings while the
+installer is in place. Because a policy is present, the browser may show a
+"managed by your organisation" notice on its policy page or menu. Firefox offers no
+new-tab policy at all; use the *New Tab Override* extension there, which the
+installer cannot configure for you.
+
+Quit the browser completely before installing: if it is running, the installer
+leaves the profile untouched and asks you to rerun it. The server binds to
+`127.0.0.1` only and is not exposed to your network. If the port is taken, the
+installer picks the next free one and writes that URL into the profile.
+
+### Uninstall
+
+```bash
+./install-homepage.sh --uninstall
+```
+
+The uninstaller shows a plan and asks for confirmation. It stops the server,
+removes `koi-pond.service` or the background process, deletes the install folder
+(only when its installer marker is present), restores the previous homepage and
+Home button from the backups (only if they still point at the pond — a homepage you
+changed yourself is left alone), and removes the Koi Pond new-tab policy and any
+policy left by an older version. Restart the browser afterwards so the normal new
+tab page returns.
+
+### Common options
+
+| Option | Meaning |
+| --- | --- |
+| `-b, --browser ID` | Skip the picker (`chromium`, `microsoft-edge`, `firefox`, …) |
+| `-p, --port N` | First port to try (default `8787`) |
+| `-d, --install-dir DIR` | Where to copy the page |
+| `--uninstall` | Remove everything the installer created and restore the homepage |
+| `--dry-run` | Print every action without changing anything |
+| `-y, --yes` | Skip the confirmation prompts |
+| `-h, --help` | Usage |
+
+Re-running the installer updates the page copy and sets the homepage in the chosen
+browser again and refreshes the new-tab policy; other browsers' profiles and
+policies are left alone. It also replaces a broad policy left by an older version
+with the single new-tab key.
+
 ## Set it as your browser homepage
 
 ### Step 1 — get the page's local URL
@@ -82,9 +180,11 @@ will have to update it in each browser.
    `edge://settings/appearance`), enable **Show home button**, and enter the same
    URL.
 
-These browsers cannot replace the **New Tab page** itself without an extension. The
-startup page and the Home button are native; if you want the pond on every new tab,
-install a new-tab-redirect extension and point it at the same URL.
+When setting it by hand, these browsers cannot replace the **New Tab page** itself
+without an extension. The startup page and the Home button are native; if you want
+the pond on every new tab, install a new-tab-redirect extension and point it at the
+same URL, or set the `NewTabPageLocation` policy (the installer above does the
+latter with a one-key policy file).
 
 ### Firefox
 
@@ -93,8 +193,9 @@ install a new-tab-redirect extension and point it at the same URL.
    URL.
 
 This covers startup and new windows. Firefox only allows *Firefox Home* or *Blank
-Page* for new tabs, so the pond cannot be the new-tab page there without an advanced
-`autoconfig` setup or an `http(s)` URL (see the alternatives below).
+Page* for new tabs and offers no policy for that page, so the pond cannot be the
+new-tab page there. The installer configures the homepage only — your startup
+setting is untouched — and points at the *New Tab Override* extension for new tabs.
 
 ### Safari (macOS)
 
@@ -136,6 +237,8 @@ at the cost of needing a network connection.
 Open the gear in the bottom-left corner:
 
 - Show Clock
+- Clock Format: 24-hour (`13:30`) or 12-hour (`1:30 PM`)
+- Clock Time Zone: local time or any IANA zone (for example `Asia/Tokyo`)
 - Light Follows Real Time (+ Night Dimming)
 - Falling Leaves & Petals
 - Enable Light Caustics
@@ -147,8 +250,9 @@ Open the gear in the bottom-left corner:
 - Ripple Strength
 - Weather: Clear / Rain
 
-Settings are stored per browser profile. **Reset to defaults** reloads the page and
-clears them.
+The clock time zone changes only the time and date line; the pond's daylight still
+follows your real local time. Settings are stored per browser profile. **Reset to
+defaults** reloads the page and clears them.
 
 ## Troubleshooting
 

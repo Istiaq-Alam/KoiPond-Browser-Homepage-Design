@@ -7,9 +7,21 @@ function asProperties(flat) {
     return out;
 }
 
+/** Canonical IANA zone name, '' for local time, or null when the value is invalid. */
+function canonicalTimeZone(value) {
+    if (typeof value !== 'string') return null;
+    const zone = value.trim();
+    if (!zone) return '';
+    try {
+        return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+    } catch (e) {
+        return null;
+    }
+}
+
 export function attachProperties(config, syncKois) {
     const previous = window.wallpaperPropertyListener, previousLively = window.livelyPropertyListener;
-    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3] };
+    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3], clockFormat: [0, 1] };
     const applyUserProperties = properties => {
         for (const [key, property] of Object.entries(properties || {})) {
             if (!(key in config) || !property || !('value' in property)) continue;
@@ -19,9 +31,15 @@ export function attachProperties(config, syncKois) {
                 if (!Number.isFinite(value)) continue;
                 const [min, max] = numeric[key];
                 value = Math.max(min, Math.min(max, value));
-                if (key === 'fishCount' || key === 'weather') value = Math.round(value);
+                if (key === 'fishCount' || key === 'weather' || key === 'clockFormat') value = Math.round(value);
             } else if (typeof config[key] === 'boolean') {
                 if (typeof value !== 'boolean') continue;
+            } else if (typeof config[key] === 'string') {
+                if (typeof value !== 'string') continue;
+                if (key === 'clockTimezone') {
+                    value = canonicalTimeZone(value);
+                    if (value === null) continue;
+                }
             } else continue;
             config[key] = value;
             if (key === 'fishCount') syncKois();
