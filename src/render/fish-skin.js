@@ -35,7 +35,7 @@ export function buildSmoothNormals(at, N, win) {
         const m = Math.hypot(dx, dy) || 1;
         nx[i] = -dy / m; ny[i] = dx / m;
     }
-    return function (u) {                       // u ∈ [0,1] 沿脊柱
+    return function (u) {                       // u ∈ [0,1] along the spine
         const f = u <= 0 ? 0 : (u >= 1 ? N : u * N);
         const i = Math.floor(f), t = f - i, j = i + 1 > N ? N : i + 1;
         return { nx: nx[i] + (nx[j] - nx[i]) * t, ny: ny[i] + (ny[j] - ny[i]) * t };
@@ -48,7 +48,8 @@ export function drawSkinOnBody(ctx, at, BS, W, maxHalf, img, nose, noseW, capDep
     const K = 40;
 
     const OVER_MIN_PX = 1.4, OVER_MAX_T = 8;
-    // 法线走平滑版本(见 buildSmoothNormals 的注释:不平滑就是一道道横带)
+    // Normals use the smoothed version (see buildSmoothNormals: without smoothing
+    // the texture shows up as horizontal bands)
     const nrm = buildSmoothNormals(at, 200, 6);
 
     if (nose) {
@@ -64,9 +65,9 @@ export function drawSkinOnBody(ctx, at, BS, W, maxHalf, img, nose, noseW, capDep
         ctx.closePath();
         ctx.clip();
         for (let i2 = 0; i2 < NC; i2++) {
-            const r0 = i2 / NC, r1 = (i2 + 1) / NC;      // 0=鼻尖, 1=与身体相接处
+            const r0 = i2 / NC, r1 = (i2 + 1) / NC;      // 0 = nose tip, 1 = joint with the body
             const x0 = XCAP * r0, x1 = XCAP * r1;
-            // 进深系数:鼻尖 1、底部 0
+            // Depth factor: 1 at the nose tip, 0 at the base
             const f0 = 1 - r0, f1 = 1 - r1;
             const Ax = nose.x - nose.nx * noseW - nose.tx * f0 * capDepth, Ay = nose.y - nose.ny * noseW - nose.ty * f0 * capDepth;
             const Bx = nose.x - nose.nx * noseW - nose.tx * f1 * capDepth, By = nose.y - nose.ny * noseW - nose.ty * f1 * capDepth;
@@ -93,9 +94,9 @@ export function drawSkinOnBody(ctx, at, BS, W, maxHalf, img, nose, noseW, capDep
         const mn = Math.hypot(mnx, mny) || 1;
         mnx /= mn; mny /= mn;
         const wm = w0 > w1 ? w0 : w1;
-        const Ax = p0.x - mnx * wm, Ay = p0.y - mny * wm;   // (u0, v=+1) ← 纹理 y=0
+        const Ax = p0.x - mnx * wm, Ay = p0.y - mny * wm;   // (u0, v=+1) ← texture y=0
         const Bx = p1.x - mnx * wm, By = p1.y - mny * wm;   // (u1, v=+1)
-        const Cx = p0.x + mnx * wm, Cy = p0.y + mny * wm;   // (u0, v=-1) ← 纹理 y=TH
+        const Cx = p0.x + mnx * wm, Cy = p0.y + mny * wm;   // (u0, v=-1) ← texture y=TH
         const xA = u0 * TW, xB = u1 * TW, yA = 0, yC = TH;
         const ax = (Bx - Ax) / (xB - xA), ay = (By - Ay) / (xB - xA);
         const bx = (Cx - Ax) / (yC - yA), by = (Cy - Ay) / (yC - yA);

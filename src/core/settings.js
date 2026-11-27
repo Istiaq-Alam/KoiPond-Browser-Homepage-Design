@@ -1,6 +1,8 @@
 export const DEFAULT_SETTINGS = {
-    // 浏览器里没人会调 wallpaperPropertyListener,所以默认值必须是个能看的数。
-    // 被改成 0 的那次,页面上就只剩一个空池塘(宿主会推值 ≠ 默认值可以随便设)。
+    // Nobody calls wallpaperPropertyListener in a plain browser, so the defaults
+    // have to look right on their own. The time this was set to 0, the page was
+    // nothing but an empty pond — the host pushes real values, but a default is
+    // still what a browser user sees.
     fishCount: 80,
 
     useGpuCaustics: true,
@@ -14,25 +16,35 @@ export const DEFAULT_SETTINGS = {
     fishSize: 1.45,
     rippleStrength: 1.0,
 
-    // 天气(2026-09-26):0=晴 1=雨(阴天已按用户决定摘掉)。**数字下标**——
-    // WPE 的 combo 与 Lively 的 dropdown 都只给数字,不是字符串。
-    // 默认 0 = 与今天逐帧一致(见 core/environment.js 的注释)。
+    // Weather (2026-09-26): 0 = clear, 1 = rain (overcast was dropped by user
+    // decision). This is a **numeric index** because both the WPE combo and the
+    // Lively dropdown hand back numbers, not strings.
+    // The default of 0 reproduces today's frame-for-frame look (see the notes in
+    // core/environment.js).
     weather: 0,
 
-    // 自持事件(2026-09-26):无人值守时的落叶与花瓣。默认开 ——
-    // 它不影响任何既有行为(自己的随机流、自己的涟漪池),只往 weather 层多画几件东西。
+    // Idle events (2026-09-26): leaves and petals when nobody is interacting.
+    // On by default — it changes no existing behaviour (its own random stream,
+    // its own ripple pool) and only adds a few things to the weather layer.
     idleEvents: true,
 
-    // 时钟：池里右上角那行时间/日期。默认开 —— 它和"光随时间走"是一套的。
-    // 不想在壁纸上看到任何文字的人可以在宿主属性面板或设置面板关掉（只是不画，不卸载）。
+    // Clock: the time/date line in the top-right of the pond. On by default
+    // because it belongs with "light follows real time". Anyone who does not
+    // want text on their wallpaper can turn it off in the host properties panel
+    // or the in-page settings panel (it only stops drawing; nothing is unloaded).
     showClock: true,
 
-    // 光的时段(2026-09-26):让天色/光向跟着现实时间走。**默认开**(用户定)——
-    // 它和池里那行时钟自洽(时钟 22:07,水面就真是夜里的样子);不喜欢的人在宿主面板关掉即可。
+    // Day phases (2026-09-26): make sky colour and light direction follow the
+    // real clock. **On by default** (user decision) — it agrees with the clock in
+    // the pond (at 22:07 the water really does look like night). Turn it off in
+    // the host panel if you prefer a fixed look.
     dayCycle: true,
-    // 帧率上限(0 = 不限)。由宿主推来:WE 走 applyGeneralProperties({fps}),见 core/loop.js 与 platform/properties.js。
+    // Frame-rate cap (0 = unlimited). Pushed by the host: WE sends it through
+    // applyGeneralProperties({fps}); see core/loop.js and platform/properties.js.
     fps: 0,
-    // 夜间暗度倍率(0~1.3,1.0 = 现在这版观感)。夜里太暗是这功能最大的口味分歧点,给一根细旋钮。
+    // Night dimming multiplier (0–1.3, 1.0 = the current look). "Too dark at
+    // night" is the biggest taste disagreement around this feature, so it gets
+    // its own fine-grained control.
     nightDim: 1.0
 };
 

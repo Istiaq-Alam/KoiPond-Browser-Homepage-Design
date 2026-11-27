@@ -1,21 +1,20 @@
-/* Pre-procesa assets/idle/*.webp (fuente en 256px, ver README junto a esos
- * archivos) en assets/idle/*.baked.png: recorte al bounding box visible
- * (alpha > 8), reescalado al tamano de muestra final, y normalizacion de la
- * curva de alpha (20 -> 0, 150 -> 255) para el caso de sprites con el cuerpo
- * semitransparente (petal-3).
+/* Pre-processes assets/idle/*.webp (256px sources, see the README next to those
+ * files) into assets/idle/*.baked.png: crop to the visible bounding box
+ * (alpha > 8), rescale to the final display size, and normalise the alpha curve
+ * (20 -> 0, 150 -> 255) for sprites with a semi-transparent body (petal-3).
  *
- * Por que esto se hornea offline y no en el navegador (como hacia antes
- * src/render/idle-sprites.js): bajo file:// (Wallpaper Engine, doble clic
- * en index.html, Lively, o cualquier host que sirva el HTML sin servidor)
- * Chromium marca el canvas como "tainted" en cuanto se dibuja una imagen
- * cargada por file:// y se intenta leer con getImageData — lanza
- * SecurityError, y src/features/idle-drift.js interpretaba eso como
- * "faltan assets" y dejaba de generar hojas/petalos (con un error en
- * consola). Haciendo este trabajo aqui, una sola vez, el runtime solo
- * necesita new Image() + drawImage: cero getImageData, cero tainting.
+ * Why this is baked offline instead of in the browser (as
+ * src/render/idle-sprites.js used to do): under file:// (Wallpaper Engine,
+ * opening index.html directly, Lively, or any host that serves the HTML without a
+ * server) Chromium marks the canvas as "tainted" as soon as an image loaded from
+ * file:// is drawn and then read with getImageData — it throws SecurityError, and
+ * src/features/idle-drift.js interpreted that as "assets missing" and stopped
+ * generating leaves/petals (with an error in the console). Doing this work here,
+ * once, means the runtime only needs new Image() + drawImage: no getImageData,
+ * no tainting.
  *
- * Uso (tras cambiar algun assets/idle/*.webp):
- *   npm install sharp --no-save   (una vez, si no esta ya instalado)
+ * Usage (after changing any assets/idle/*.webp):
+ *   npm install sharp --no-save   (once, if not already installed)
  *   node tools/bake-idle-sprites.js
  */
 const path = require('path');
@@ -34,7 +33,7 @@ const DIR = path.join(__dirname, '..', 'assets', 'idle');
 async function bakeOne(name, targetLong) {
 	const srcPath = path.join(DIR, name + '.webp');
 
-	// ① Bounding box ajustado: un escaneo de alpha sobre el original.
+	// 1. Tight bounding box: an alpha scan over the original.
 	const { data, info } = await sharp(srcPath).ensureAlpha().raw()
 		.toBuffer({ resolveWithObject: true });
 	const w0 = info.width, h0 = info.height, ch = info.channels;
@@ -50,18 +49,18 @@ async function bakeOne(name, targetLong) {
 			}
 		}
 	}
-	if (x1 < 0) { console.error('[bake-idle-sprites] totalmente transparente:', name); return; }
+	if (x1 < 0) { console.error('[bake-idle-sprites] fully transparent:', name); return; }
 	const cw = x1 - x0 + 1, chh = y1 - y0 + 1;
 	const k = targetLong / Math.max(cw, chh);
 	const outW = Math.max(1, Math.round(cw * k)), outH = Math.max(1, Math.round(chh * k));
 
-	// ② Recorte + reescalado al tamano de muestra final.
+	// 2. Crop + rescale to the final display size.
 	const { data: sd, info: si } = await sharp(srcPath).ensureAlpha()
 		.extract({ left: x0, top: y0, width: cw, height: chh })
 		.resize(outW, outH, { fit: 'fill', kernel: 'lanczos3' })
 		.raw().toBuffer({ resolveWithObject: true });
 
-	// ③ Normalizacion de alpha (petal-3 tiene el cuerpo semitransparente).
+	// 3. Alpha normalisation (petal-3 has a semi-transparent body).
 	const sch = si.channels;
 	for (let i = 3; i < sd.length; i += sch) {
 		const a = sd[i];

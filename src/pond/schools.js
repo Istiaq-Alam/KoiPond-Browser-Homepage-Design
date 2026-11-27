@@ -1,8 +1,10 @@
-
-/* 散鱼比例 —— **模块作用域**(不是工厂内部的常量),这样 types.js 能直接 import 它,
- * 保证"散鱼份额"只有一个来源(工厂返回值里也有同名字段,那是给 behavior/koi-fish 用的)。
- * 0.25 → 0.40(2026-09-27,用户反馈"鱼基本都在固定地方"):群员只是跟着群的轨迹走,
- * 真正全池漫游的是散鱼(它们有独立的"记忆式巡游偏向"),所以把散鱼的份额提上来。 */
+/* Solo-fish share — **module scope** (not a constant inside the factory) so types.js can
+ * import it directly, keeping "the solo share" defined in exactly one place (the
+ * factory return value has a field of the same name for behavior/koi-fish).
+ * 0.25 → 0.40 (2026-09-27, user feedback: "the fish basically stay in fixed
+ * places"): school members only follow the school's trail, while the real
+ * whole-pond roamers are the solo fish (they have their own "cruise bias with
+ * memory"), so their share was raised. */
 export const SOLO_RATIO = 0.40;
 
 export function createSchools({ viewport, config }) {
@@ -13,24 +15,31 @@ const SCHOOL_COUNT  = 3;
 
 const SCHOOL_HOMES = [[0.20, 0.31], [0.80, 0.31], [0.50, 0.70]];
 
-/* ★ home 缓慢漂移(2026-09-27,用户选定方案 A)
+/* NOTE: slow home drift (2026-09-27, option A chosen by the user)
  *
- * 问题:三个群的 home 是写死的,而"避边"这一支是【朝 home 转】而不是沿墙走 ——
- * 实测(80 条鱼 / 150 秒 / 1280×800):群0 的质心离 home 只有 15px、活动半径仅池宽 14%,
- * 单条鱼一生只走过 29% 的网格;整池 97% 的覆盖全靠那 24% 的散鱼。观感就是"鱼都在固定地方"。
+ * Problem: the three schools' homes were fixed, and the "avoid edges" branch
+ * turns **toward home** instead of following the wall. Measured (80 fish / 150s /
+ * 1280×800): school 0's centroid stayed within 15px of home, its activity radius
+ * was only 14% of the pond width, and a single fish covered just 29% of the grid
+ * in its lifetime; 97% of the pond's coverage came from the 24% solo fish. The
+ * result looked like "the fish are always in the same places".
  *
- * 做法:让 home 绕池心缓慢公转(在归一化坐标里转,屏幕上因此是椭圆轨道)。
- * 保住"三群各占一块"的构图,同时几分钟内把整池走一遍。
- * 速率:一整圈约 15 分钟(≈0.4°/s)—— 太快像行军,太慢看不出变化;
- * 三群转速略有差(1.0/1.15/0.85),相对位置会慢慢演化,不会永远是一张定格构图。
+ * Fix: let each home slowly orbit the pond centre (in normalised coordinates, so
+ * it is an elliptical path on screen). The "three schools, three areas"
+ * composition is preserved, while the whole pond is visited within a few
+ * minutes. Rate: one full turn in about 15 minutes (≈0.4°/s) — faster looks like
+ * marching, slower is imperceptible; the three schools have slightly different
+ * rates (1.0/1.15/0.85), so their relative positions evolve instead of staying a
+ * frozen composition.
  *
- * 刻意不用 Math.random:漂移要可复现(便于改前改后测量对比);
- * 指纹工具只覆盖"鱼的构造数学",不该被巡游参数搅动。
+ * Math.random is deliberately avoided: drift must be reproducible (so before/after
+ * measurements can be compared), and the fingerprint tool only covers fish
+ * construction maths, which must not be disturbed by cruising parameters.
  */
-const HOME_DRIFT_RATE = (Math.PI * 2) / 900;   // rad/s:15 分钟一整圈
-const HOME_DRIFT_MUL  = [1.0, 1.15, 0.85];     // 每群的转速倍率
+const HOME_DRIFT_RATE = (Math.PI * 2) / 900;   // rad/s: one full turn in 15 minutes
+const HOME_DRIFT_MUL  = [1.0, 1.15, 0.85];     // Rotation-rate multiplier per school
 
-/** 活 home:把写死的 home 偏移绕池心旋转 homePhase。 */
+/** Live home: rotate the fixed home offset around the pond centre by homePhase. */
 function liveHome(s) {
     const p = s.homePhase || 0;
     const c = Math.cos(p), sn = Math.sin(p);
@@ -41,21 +50,22 @@ function liveHome(s) {
     };
 }
 
-const SCHOOL_PERCEIVE_K   = 0.9;    // 感知半径 = (自身长 + 对方长) * K
-const SCHOOL_PERCEIVE_MIN = 70;     // 下限,太小的鱼也要能看见身边的同类
-const SEP_W     = 1.8;              // murmur tight-schooling-fish 的三个权重
+const SCHOOL_PERCEIVE_K   = 0.9;    // Perception radius = (own length + other length) * K
+const SCHOOL_PERCEIVE_MIN = 70;     // Lower bound, so even small fish can see nearby schoolmates
+const SEP_W     = 1.8;              // The three weights from murmur's tight-schooling-fish demo
 const ALIGN_W   = 1.4;
 const COH_W     = 1.6;
-const MAX_STEER = 1.4;              // 整体上限(murmur 是 maxForce 0.15,按本项目的力纲换算)
+const MAX_STEER = 1.4;              // Overall cap (murmur uses maxForce 0.15, converted to this project's force scale)
 
-// (编队跟随取代了"群心锚",LEADER_* 三个常量已不再需要)
-// (编队跟随取代了"跟随距离"的做法,这两个常量已不再需要)
+// (Formation following replaced the "school-centre anchor"; the three LEADER_* constants are no longer needed)
+// (Formation following replaced the "follow distance" approach; these two constants are no longer needed)
 const schools = [];
-let schoolAssignCounter = 0;   // 轮转分配群号,避免随机分配导致 25/15/21 这种不均衡
+let schoolAssignCounter = 0;   // Rotate school assignment to avoid random splits like 25/15/21
 function buildSchools() {
     schools.length = 0;
     for (let i = 0; i < SCHOOL_COUNT; i++) {
-        // 起点均分在池心周围三个方向,出发朝向沿切线 → 开局就是三群各走各的
+        // Start evenly around the pond centre in three directions, heading along the
+        // tangent → three schools are already going their own way at startup.
         const h = SCHOOL_HOMES[i % SCHOOL_HOMES.length];
         schools.push({
             homeX: h[0], homeY: h[1],
@@ -63,20 +73,21 @@ function buildSchools() {
             heading: Math.random() * Math.PI * 2,
 
             formHeading: 0,
-            // 正对墙时两个切向等价,用每群固定的一侧来定方向,否则会随机抖
+            // Facing a wall, both tangents are equivalent; a fixed side per school
+            // decides the direction, otherwise it jitters randomly.
             side: Math.random() < 0.5 ? 1 : -1,
 
             speed: 0.24 + Math.random() * 0.13,
             turnBias: 0,
             biasTimer: 2 + Math.random() * 3,
 
-            homePhase: 0,                                        // 漂移相位(弧度)
+            homePhase: 0,                                        // Drift phase (radians)
             homeDriftMul: HOME_DRIFT_MUL[i % HOME_DRIFT_MUL.length]
         });
         const s0 = schools[schools.length - 1];
 
         s0.formHeading = s0.heading;
-        s0.trail = [{ x: s0.x, y: s0.y, a: 0 }];   // 路径历史(循迹队列的基础)
+        s0.trail = [{ x: s0.x, y: s0.y, a: 0 }];   // Path history (the basis of the follow queue)
         s0.arc = 0;
         s0.arcLive = 0;
         s0.curSpeed = s0.speed;
@@ -127,9 +138,9 @@ function updateSchools(dt) {
     const dtMult = dt * 60;
     for (let i = 0; i < schools.length; i++) {
         const s = schools[i];
-        // home 缓慢公转(见文件头的 HOME_DRIFT_* 注释)
+        // Homes orbit slowly (see the HOME_DRIFT_* notes at the top of the file)
         s.homePhase = (s.homePhase || 0) + HOME_DRIFT_RATE * s.homeDriftMul * dt;
-        // 有记忆的巡游偏向:让领头鱼走弧线而不是直线
+        // Cruise bias with memory: makes the leader swim arcs instead of straight lines
         s.biasTimer -= dt;
         if (s.biasTimer <= 0) {
 
@@ -141,7 +152,7 @@ function updateSchools(dt) {
         const px = s.x + Math.cos(s.heading) * look;
         const py = s.y + Math.sin(s.heading) * look;
         let turn = s.turnBias;
-        let turnLimit = 0.012;                      // 正常巡游:保守,走弧线
+        let turnLimit = 0.012;                      // Normal cruising: conservative, follow an arc
         const urgent = edgeUrgency(px, py);
 
         if (urgent <= 0 && s.escapeLock) { s.escapeLock = false; s.side = -s.side; }
@@ -155,21 +166,22 @@ function updateSchools(dt) {
                 const want = toH + s.side * 0.85;
                 const delta = Math.atan2(Math.sin(want - s.heading), Math.cos(want - s.heading));
                 turn += delta * (0.75 + urgent * 0.85);
-                // 只有避边时才放开转向速度,否则平常会转得太贼
+                // Only allow faster turning while avoiding an edge, otherwise it turns too twitchily
                 turnLimit = 0.012 + urgent * 0.046;
             }
         }
 
         s.heading += Math.max(-turnLimit, Math.min(turnLimit, turn));
-        // 平滑跟随的队形朝向:头鱼急转时整群跟的是它的路径,不是瞬时朝向
+        // Smoothly followed formation heading: when the leader turns sharply the
+        // school follows its path, not its instantaneous heading.
         s.formHeading += Math.atan2(Math.sin(s.heading - s.formHeading), Math.cos(s.heading - s.formHeading)) * Math.min(1, dt * 1.25);
 
         s.surgePhase = (s.surgePhase || 0) + dt * 0.45;
         const surge = 0.84 + 0.30 * (0.5 + 0.5 * Math.sin(s.surgePhase));
         s.x += Math.cos(s.heading) * s.speed * surge * dtMult;
         s.y += Math.sin(s.heading) * s.speed * surge * dtMult;
-        s.curSpeed = s.speed * surge;      // 领头鱼的【实际】速度,群员前馈要用它
-        // 记录路径历史:按弧长采样,并裁掉太老的点
+        s.curSpeed = s.speed * surge;      // The leader's **actual** speed, used as feed-forward by school members
+        // Record path history: sample by arc length and drop points that are too old
         if (!s.trail) { s.trail = [{ x: s.x, y: s.y, a: 0 }]; s.arc = 0; }
 
         let tail = s.trail[s.trail.length - 1];

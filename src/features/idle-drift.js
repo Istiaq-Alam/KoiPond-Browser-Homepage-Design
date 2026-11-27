@@ -4,31 +4,47 @@ import { mulberry32 } from '../shared/math.js';
 import { THEME } from '../shared/legacy-assets.js';
 
 /**
- * 自持事件:落叶 / 花瓣(2026-09-26 接入)。
+ * Idle events: leaves / petals (wired in 2026-09-26).
  *
- * 它解决的是"壁纸没人操作时,画面自己发生的事"。鱼群 boids 看久了就是同一套运动,
- * 而壁纸大部分时间是被余光看的 —— 需要偶发的小事件提供"这池塘是活的"这一层。
+ * It solves "things that happen on screen while nobody touches the wallpaper". Fish
+ * boids become the same motion after a while, and a wallpaper is mostly seen out of
+ * the corner of the eye — it needs occasional small events to supply the "this pond
+ * is alive" layer.
  *
- * 数值全部来自实验页 experiments/idle-events-mock/on-real-pond.html 的定版
- * (用户逐版看过并认可),接入时只做了两处工程化:随机流独立、计时器不用 setTimeout。
+ * All values come from the signed-off version of
+ * experiments/idle-events-mock/on-real-pond.html (reviewed and approved version by
+ * version); only two engineering changes were made when wiring it in: an independent
+ * random stream, and no setTimeout for timers.
  *
- * ── 一条因果链(全部走真引擎的公共通道,不自己改坐标) ──
- *   坠落 → 触水 → ① 真涟漪(自己的雨滴场,不占鼠标涟漪容量)
- *                 ② 真惊扰(往输入路由注入一次"鼠标在这",让"躲鼠标"分支真的散开)
- *                 ③ 0.9s 后聚集(往 foods 塞一个**不可见**吸引子,借用好奇→聚集的行为)
- * 落水**不投食**:只产生涟漪与惊吓,不产生食物 —— 否则用户分不清"这是风吹的还是我投的"。
+ * ── One causal chain (all through the real engine's public channels, never
+ *    repositioning anything itself) ──
+ *   fall → touch water → 1. real ripple (its own raindrop field, does not take
+ *                          cursor-ripple capacity)
+ *                       2. real startle (injects "mouse is here" once into the input
+ *                          router so the "avoid cursor" branch really scatters)
+ *                       3. gather after 0.9s (inserts an **invisible** attractor into
+ *                          foods, borrowing the curious→gather behaviour)
+ * Landing **does not feed**: it only makes ripples and fright, never food — otherwise
+ * the user cannot tell "did the wind do this, or did I feed them".
  *
- * ── 三条刻意的约束(见 tools/test-modules.mjs 里对应的断言) ──
- *   · **绝不碰共享 Math.random**:用自己的 mulberry32 流(seed 在 theme.idleDrift)。
- *     共享流被消费一次,鱼的随机序列与指纹就会漂 —— 那种漂移截图看不出来。
- *   · **自己的涟漪池 + 自己的上限**:再多的落叶也挤不掉鼠标涟漪。
- *   · **计时器走每帧倒计时,不用 setTimeout**:dispose() 之后不能还有回调进来改状态。
- *   · **素材缺失不降级**:不画程序化替身,也不生成假件 —— 缺素材是打包/路径错了,
- *     那种错误必须立刻看见(停止生成 + 控制台报到具体文件名),而不是用几个椭圆把故障藏起来。
+ * ── Four deliberate constraints (see the matching assertions in
+ *    tools/test-modules.mjs) ──
+ *   - **Never touches shared Math.random**: it uses its own mulberry32 stream
+ *     (seed in theme.idleDrift). Consuming the shared stream once shifts the fish
+ *     random sequence and fingerprint — a drift that is invisible in screenshots.
+ *   - **Its own ripple pool + its own cap**: no amount of leaves can crowd out cursor
+ *     ripples.
+ *   - **Timers count down per frame, never setTimeout**: after dispose() no callback
+ *     may still come in and change state.
+ *   - **Missing assets do not degrade**: no procedural stand-ins, no fake items —
+ *     missing assets mean the pack/path is wrong, and that error must be visible
+ *     immediately (stop spawning + report the exact filenames in the console) instead
+ *     of hiding the failure behind a few ellipses.
  *
- * ── 与宿主的关系 ──
- *   开关是 config.idleEvents(宿主属性 idleEvents,见 platform/properties.js 的通用布尔分支)。
- *   关掉后不再生成新的,但在场的会**落完**(settleWhileDisabled)—— 不留"冻在半空"的残景。
+ * ── Relationship with the host ──
+ *   The switch is config.idleEvents (host property idleEvents, see the generic boolean
+ *   branch in platform/properties.js). Turning it off stops new items, but the ones in
+ *   flight **finish landing** (settleWhileDisabled) — no leftovers frozen in mid-air.
  */
 export function createIdleDrift({ config, viewport, foods, input, mouse, kois }) {
     const P = THEME.idleDrift || {};
@@ -36,8 +52,9 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
     const range = r => r[0] + rng() * (r[1] - r[0]);
     const pick = arr => arr[Math.floor(rng() * arr.length) % arr.length];
 
-    /* 落水涟漪:和天气同一个 Ripple 类,只是剖面派生自 water.ripple(小一号、淡一些)。
-     * 独立池子的理由和天气一样 —— 容量上限必须各管各的。 */
+    /* Landing ripple: the same Ripple class as weather, with a profile derived from
+     * water.ripple (one size smaller, a little fainter). The reason for a separate
+     * pool is the same as weather — capacity caps must be independent. */
     const R = P.ripple || {};
     const profile = Object.freeze({
         ...THEME.water.ripple,
@@ -52,23 +69,23 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
     });
     const field = createRainRipples({ viewport, config, profile });
 
-    // Tamano de muestra ya horneado offline (ver tools/bake-idle-sprites.js
-    // y src/render/idle-sprites.js): aqui ya no hace falta pedirlo.
+    // Display size is already baked offline (see tools/bake-idle-sprites.js and
+    // src/render/idle-sprites.js), so it does not need to be requested here.
     const sprites = createIdleSprites({});
     sprites.load();
 
-    const items = [];            // 在空中的 / 水里的落叶花瓣
-    const holds = [];            // 惊扰:注入的鼠标位置还要保持多久
-    const gathers = [];          // 聚集:延迟若干秒后塞吸引子(替代 setTimeout)
+    const items = [];            // Leaves/petals in the air or in the water
+    const holds = [];            // Startle: how much longer the injected mouse position is held
+    const gathers = [];          // Gather: insert an attractor after a delay (instead of setTimeout)
     const timers = { leaf: 0, petal: 0 };
     let enabled = config.idleEvents !== false;
     let spawned = 0, landed = 0, startled = 0, gathered = 0;
-    let sinceSpawn = 1e9;        // 距上一件多久(全局最小间隔用)
+    let sinceSpawn = 1e9;        // Time since the last item (for the global minimum gap)
 
     const kinds = ['leaf', 'petal'];
 
-    /** 放一件下来(公开:测试与"阵风"这类后续玩法都用它;不给 x 就随机)。
-     *  没有素材就【不放】—— 返回 null。宁可什么都没有,也不放一个假形状骗自己。 */
+    /** Drop one item (public: used by tests and later features such as "gusts"; pass no x for random).
+     *  With no assets it **does not drop** — returns null. Better nothing than a fake shape. */
     function drop(kind, x) {
         if (items.length >= (P.cap || 12)) return null;
         const petal = kind === 'petal';
@@ -97,7 +114,7 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
         return it;
     }
 
-    /** 触水:涟漪 → 惊扰 → 延迟聚集(与实验页同一条链,顺序也一致) */
+    /** Touch water: ripple → startle → delayed gather (same chain and order as the experiment page) */
     function onLand(it) {
         landed++;
         const power = (R.power && R.power[it.kind]) || 0.36;
@@ -105,9 +122,11 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
 
         const near = nearby(it.x, it.y, (P.startle && P.startle.radius) || 150);
         if (near > 0) {
-            /* 注入一次"鼠标在这儿":behavior 的躲鼠标分支会真的把附近的鱼赶散。
-             * 只注入一次、不每帧重写 —— 用户真去动鼠标时,桥推来的位置会自然覆盖它
-             * (这正好是自持事件的场景:没人操作的时候才有这些事件)。 */
+            /* Inject "the mouse is here" once: the avoid-cursor branch in behavior
+             * really scatters nearby fish. Inject once, never rewrite every frame —
+             * when the user actually moves the mouse, the bridge-pushed position
+             * naturally overrides it (which is exactly the idle-event scenario: these
+             * events happen when nobody is interacting). */
             input.move(it.x, it.y);
             holds.push({ x: it.x, y: it.y, left: (P.startle && P.startle.hold) || 0.42 });
             startled += near;
@@ -128,29 +147,32 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
         return n;
     }
 
-    /** 聚集:往真引擎的 foods 里塞一个**不画**的吸引子 —— 借它"好奇→游过去"的行为 */
+    /** Gather: insert an **invisible** attractor into the real engine's foods — borrowing its "curious → swim over" behaviour */
     function bait(x, y, seconds) {
         const b = {
             x, y, life: seconds, sink: 0, sinkRate: 0, pop: 0,
             swirl: rng() * 6.28, dvx: 0, dvy: 0,
-            /* life 由 simulation 统一递减并回收(它每帧 `foods[i].update(dt); life<=0 → splice`)。
-             * ★ 这里【不要自己 splice】:那会在引擎的倒序遍历里挪动下标,可能顺手删掉一粒真饲料。 */
+            /* life is decremented and cleaned up by simulation in one place (each frame:
+             * `foods[i].update(dt); life<=0 → splice`).
+             * NOTE: do **not** splice here yourself: that would shift indices during the
+             * engine's reverse iteration and could delete a real pellet. */
             update(dt) { this.life -= dt; },
-            draw() { /* 故意不画:只是个吸引子 */ }
+            draw() { /* Deliberately not drawn: it is only an attractor */ }
         };
         foods.push(b);
         gathered++;
         return b;
     }
 
-    /* 素材不齐 → 不生成,并只报一次错(报到具体文件名)。
-     * 不做程序化替身:素材出问题这件事本身就是"必须修"的,不该被一层假形状掩盖过去。 */
+    /* Assets incomplete → do not spawn, and report once (with exact filenames).
+     * No procedural stand-in: an asset problem is itself "must fix" and should not be
+     * hidden behind a fake shape. */
     let assetErrorReported = false;
     function assetsOk() {
         if (sprites.complete) return true;
         if (!assetErrorReported && sprites.ready) {
             assetErrorReported = true;
-            console.error('[koi] 自落事件素材缺失,已停止生成(不是降级,是错误):',
+            console.error('[koi] idle-event assets missing, spawning stopped (this is an error, not a fallback):',
                           sprites.failedFiles.join(', '));
         }
         return false;
@@ -164,7 +186,8 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
                 it.flip += it.flipSpd * dt;
                 it.x += Math.sin(it.t * it.sway) * ((P.fall && P.fall.swayAmp) || 22) * dt;
                 it.y += it.vy * dt;
-                // 落点可能超出当前高度(窗口变小了):夹一下,别让它沉到画布外面
+                // The landing point may be beyond the current height (window shrank):
+                // clamp it so it does not sink off-canvas.
                 const land = Math.min(it.land, viewport.height * 0.94);
                 if (it.y >= land) { it.state = 'float'; it.y = land; onLand(it); }
             } else {
@@ -194,7 +217,8 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
         g.translate(it.x, it.y);
         g.rotate(it.rot + it.t * 0.7);
         g.globalAlpha = fade * (1 - deep * (S.fade !== undefined ? S.fade : 0.55));
-        // 翻面:横向压扁(叶子在空中翻起来不像贴纸);下沉时再纵向压一点(侧视变俯视)
+        // Flip: squash horizontally (a leaf turning in the air should not look like a sticker); squash a little
+        // vertically too while sinking (side view becomes top view)
         g.scale(0.35 + 0.65 * Math.abs(Math.cos(it.flip)), 1 - deep * (S.squash !== undefined ? S.squash : 0.30));
         const k = it.sizeMul;
         g.drawImage(it.spr.c, -it.spr.w * k / 2, -it.spr.h * k / 2, it.spr.w * k, it.spr.h * k);
@@ -207,8 +231,9 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
             h.left -= dt;
             if (h.left > 0) continue;
             holds.splice(i, 1);
-            /* 只在"注入的位置没被人动过"时才收回鼠标状态:
-             * 把 mouse.active 置回 false 是个有副作用的动作,用户自己正在用鼠标时不能替他决定。 */
+            /* Only release the mouse state if "the injected position has not been moved":
+             * setting mouse.active back to false has side effects, and when the user is
+             * using the mouse themselves we must not decide that for them. */
             const moved = mouse && (mouse.x === null || Math.abs(mouse.x - h.x) > 2 || Math.abs(mouse.y - h.y) > 2);
             if (!moved) input.leave();
         }
@@ -225,24 +250,29 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
     }
 
     return {
-        /** 关掉后还要让在空中的落完、在水里的沉完(不留残景) */
+        /** When switched off, items in the air still land and items in the water still sink (no leftovers) */
         settleWhileDisabled: true,
 
-        /** 手动放一件(测试与后续"阵风"玩法用) */
+        /** Manually drop one item (for tests and later "gust" features) */
         drop,
 
         update(dt) {
-            /* 两个开关都开才生成新的:
-             *   enabled            = 玩法开关(setFeature('idleDrift', ...))
-             *   config.idleEvents  = **宿主属性**(WE / Lively 面板上那个勾)
-             * 宿主属性是唯一真源,所以必须每帧读 —— 只在创建时读一次的话,
-             * 面板上拨动它要重启壁纸才生效(这个 bug 被下面那条属性断言抓过)。 */
+            /* Both switches must be on to spawn new items:
+             *   enabled            = feature switch (setFeature('idleDrift', ...))
+             *   config.idleEvents  = **host property** (the checkbox in the WE / Lively panel)
+             * The host property is the single source of truth, so it must be read every
+             * frame — reading it once at construction would require a wallpaper restart
+             * after toggling it in the panel (this bug was caught by the property
+             * assertion below). */
             const want = enabled && config.idleEvents !== false && assetsOk();
             sinceSpawn += dt;
             if (want) {
-                /* 两个定时器各自累;但**全局最小间隔**没到就不放 —— 否则两条定时器撞在一起
-                 * 会在同一瞬间掉两件(实测最短 0.2 秒),那不是"偶尔",那是机械。
-                 * 被挡住的定时器停在 0(不丢),间隔一到立刻放出来。 */
+                /* The two timers accumulate independently, but nothing drops until the
+                 * **global minimum gap** has passed — otherwise the two timers would
+                 * collide and drop two items at the same instant (measured 0.2s
+                 * minimum), which is not "occasional", it is mechanical.
+                 * A blocked timer stops at 0 (not lost) and fires as soon as the gap
+                 * allows. */
                 const gapOk = sinceSpawn >= (P.minGap || 0);
                 for (const kind of kinds) {
                     timers[kind] -= dt;
@@ -252,7 +282,7 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
                             const r = (P.rate && P.rate[kind]) || [3, 1.5];
                             timers[kind] = r[0] + rng() * r[1];
                         } else {
-                            timers[kind] = 0;          // 压着,等最小间隔
+                            timers[kind] = 0;          // Hold until the minimum gap passes
                         }
                     }
                 }
@@ -263,7 +293,7 @@ export function createIdleDrift({ config, viewport, foods, input, mouse, kois })
             field.update(dt);
         },
         layers: {
-            // 层表里 weather 的语义就是"天气(雨/落叶/花瓣)这类前景粒子"——新层一个字没加
+            // In the layer table, weather means "foreground particles such as rain/leaves/petals" — no new layer was added
             weather: g => {
                 field.draw(g);
                 for (let i = 0; i < items.length; i++) drawItem(g, items[i]);

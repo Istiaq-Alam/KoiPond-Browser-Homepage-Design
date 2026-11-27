@@ -1,13 +1,14 @@
 (() => {
   // src/pond/breeds.js
   var KOI_BREEDS = [
-    // patches: 多块斑,每块 = { segs:[连续段号], color, pw:相对体宽(0~0.72) }
-    //   —— 一块斑是"贴纸",两三块大小不一、颜色微差才是锦鲤
-    // net   鳞片网强度(網目/松葉,最能拉开质感的一项)
-    // sheen 金属光泽(黄金/孔雀这类亮皮)
-    // kuchi 红唇(红白常见)   edge 腹侧红边(浅黄的标志)
+    // patches: several colour patches; each = { segs:[consecutive segment numbers], color, pw: relative body width (0–0.72) }
+    //   A single patch looks like a sticker; two or three patches of different
+    //   sizes and slightly different colours are what make it read as a koi.
+    // net   scale-net strength (ajime / matsuba — the biggest texture differentiator)
+    // sheen metallic lustre (bright-skinned varieties such as Ogon / Kujaku)
+    // kuchi red lips (common on Kohaku)   edge red rim along the belly (the Asagi signature)
     {
-      name: "\u7EA2\u767D",
+      name: "Kohaku",
       body: "#f6f3ea",
       w: 0.25,
       net: 0.055,
@@ -18,7 +19,7 @@
       ]
     },
     {
-      name: "\u5927\u6B63\u4E09\u8272",
+      name: "Taisho Sanke",
       body: "#f6f3ea",
       w: 0.15,
       net: 0.055,
@@ -29,7 +30,7 @@
       ]
     },
     {
-      name: "\u662D\u548C\u4E09\u8272",
+      name: "Showa Sanke",
       body: "#3b352b",
       w: 0.09,
       net: 0.075,
@@ -40,7 +41,7 @@
       ]
     },
     {
-      name: "\u767D\u522B\u7532",
+      name: "Shiro Bekko",
       body: "#f6f3ea",
       w: 0.11,
       net: 0.06,
@@ -50,7 +51,7 @@
       ]
     },
     {
-      name: "\u9EC4\u91D1",
+      name: "Ogon",
       body: "#eab842",
       w: 0.14,
       net: 0.1,
@@ -58,7 +59,7 @@
       patches: []
     },
     {
-      name: "\u5B54\u96C0",
+      name: "Kujaku",
       body: "#e0a83c",
       w: 0.08,
       net: 0.17,
@@ -66,7 +67,7 @@
       patches: [{ segs: [3, 4, 5], color: "#d2571e", pw: 0.48 }]
     },
     {
-      name: "\u6D45\u9EC4",
+      name: "Asagi",
       body: "#9db8c8",
       w: 0.08,
       net: 0.15,
@@ -74,7 +75,7 @@
       patches: []
     },
     {
-      name: "\u7EEF",
+      name: "Hi",
       body: "#dd5322",
       w: 0.1,
       net: 0.05,
@@ -125,13 +126,14 @@
           y: viewport.height * h[1],
           heading: Math.random() * Math.PI * 2,
           formHeading: 0,
-          // 正对墙时两个切向等价,用每群固定的一侧来定方向,否则会随机抖
+          // Facing a wall, both tangents are equivalent; a fixed side per school
+          // decides the direction, otherwise it jitters randomly.
           side: Math.random() < 0.5 ? 1 : -1,
           speed: 0.24 + Math.random() * 0.13,
           turnBias: 0,
           biasTimer: 2 + Math.random() * 3,
           homePhase: 0,
-          // 漂移相位(弧度)
+          // Drift phase (radians)
           homeDriftMul: HOME_DRIFT_MUL[i % HOME_DRIFT_MUL.length]
         });
         const s0 = schools[schools.length - 1];
@@ -246,7 +248,7 @@
   // src/pond/types.js
   var KOI_TYPE = {
     id: "koi",
-    name: "\u9526\u9CA4",
+    name: "Koi",
     segmentSpacing: 5,
     shape: null,
     speedMultiplier: 1,
@@ -285,8 +287,10 @@
 
   // src/core/settings.js
   var DEFAULT_SETTINGS = {
-    // 浏览器里没人会调 wallpaperPropertyListener,所以默认值必须是个能看的数。
-    // 被改成 0 的那次,页面上就只剩一个空池塘(宿主会推值 ≠ 默认值可以随便设)。
+    // Nobody calls wallpaperPropertyListener in a plain browser, so the defaults
+    // have to look right on their own. The time this was set to 0, the page was
+    // nothing but an empty pond — the host pushes real values, but a default is
+    // still what a browser user sees.
     fishCount: 80,
     useGpuCaustics: true,
     useGpuRipples: true,
@@ -297,22 +301,32 @@
     shyFish: true,
     fishSize: 1.45,
     rippleStrength: 1,
-    // 天气(2026-09-26):0=晴 1=雨(阴天已按用户决定摘掉)。**数字下标**——
-    // WPE 的 combo 与 Lively 的 dropdown 都只给数字,不是字符串。
-    // 默认 0 = 与今天逐帧一致(见 core/environment.js 的注释)。
+    // Weather (2026-09-26): 0 = clear, 1 = rain (overcast was dropped by user
+    // decision). This is a **numeric index** because both the WPE combo and the
+    // Lively dropdown hand back numbers, not strings.
+    // The default of 0 reproduces today's frame-for-frame look (see the notes in
+    // core/environment.js).
     weather: 0,
-    // 自持事件(2026-09-26):无人值守时的落叶与花瓣。默认开 ——
-    // 它不影响任何既有行为(自己的随机流、自己的涟漪池),只往 weather 层多画几件东西。
+    // Idle events (2026-09-26): leaves and petals when nobody is interacting.
+    // On by default — it changes no existing behaviour (its own random stream,
+    // its own ripple pool) and only adds a few things to the weather layer.
     idleEvents: true,
-    // 时钟：池里右上角那行时间/日期。默认开 —— 它和"光随时间走"是一套的。
-    // 不想在壁纸上看到任何文字的人可以在宿主属性面板或设置面板关掉（只是不画，不卸载）。
+    // Clock: the time/date line in the top-right of the pond. On by default
+    // because it belongs with "light follows real time". Anyone who does not
+    // want text on their wallpaper can turn it off in the host properties panel
+    // or the in-page settings panel (it only stops drawing; nothing is unloaded).
     showClock: true,
-    // 光的时段(2026-09-26):让天色/光向跟着现实时间走。**默认开**(用户定)——
-    // 它和池里那行时钟自洽(时钟 22:07,水面就真是夜里的样子);不喜欢的人在宿主面板关掉即可。
+    // Day phases (2026-09-26): make sky colour and light direction follow the
+    // real clock. **On by default** (user decision) — it agrees with the clock in
+    // the pond (at 22:07 the water really does look like night). Turn it off in
+    // the host panel if you prefer a fixed look.
     dayCycle: true,
-    // 帧率上限(0 = 不限)。由宿主推来:WE 走 applyGeneralProperties({fps}),见 core/loop.js 与 platform/properties.js。
+    // Frame-rate cap (0 = unlimited). Pushed by the host: WE sends it through
+    // applyGeneralProperties({fps}); see core/loop.js and platform/properties.js.
     fps: 0,
-    // 夜间暗度倍率(0~1.3,1.0 = 现在这版观感)。夜里太暗是这功能最大的口味分歧点,给一根细旋钮。
+    // Night dimming multiplier (0–1.3, 1.0 = the current look). "Too dark at
+    // night" is the biggest taste disagreement around this feature, so it gets
+    // its own fine-grained control.
     nightDim: 1
   };
   function createSettings() {
@@ -364,16 +378,16 @@
 
   // src/core/layers.js
   var LAYERS = Object.freeze([
-    { id: "floor", target: "under", desc: "\u6C60\u5E95\u4E0E\u6C34\u5E95\u7EB9\u7406" },
-    { id: "hud", target: "under", desc: '\u65F6\u949F/\u5B57\u5E55\u8FD9\u7C7B"\u6C89\u5728\u6C34\u4E0B"\u7684\u754C\u9762\u5C42' },
-    { id: "food", target: "under", desc: "\u9972\u6599" },
-    { id: "creatures", target: "under", desc: "\u9C7C\u4E0E\u5176\u4ED6\u751F\u7269(\u6309 depth \u6392\u5E8F)" },
-    { id: "surface", target: "main", desc: "\u6C34\u9762\u4F4D\u79FB\u4E0E\u6298\u5C04" },
-    { id: "light", target: "main", desc: "\u7126\u6563/\u5149\u611F" },
-    { id: "farTint", target: "main", desc: "\u8FDC\u573A\u8C03\u8272(\u628A\u8FDC\u5904\u538B\u6697)" },
-    { id: "weather", target: "main", desc: "\u5929\u6C14(\u96E8/\u843D\u53F6/\u82B1\u74E3)\u8FD9\u7C7B\u524D\u666F\u7C92\u5B50" },
-    { id: "ripples", target: "main", desc: "\u9F20\u6807\u6D9F\u6F2A" },
-    { id: "ui", target: "main", desc: "\u754C\u9762\u8986\u76D6\u5C42(\u540D\u5B57\u3001\u5165\u53E3\u6309\u94AE)" }
+    { id: "floor", target: "under", desc: "Pond floor and bottom texture" },
+    { id: "hud", target: "under", desc: 'Interface layer "under the water" (clock/subtitles)' },
+    { id: "food", target: "under", desc: "Food pellets" },
+    { id: "creatures", target: "under", desc: "Fish and other creatures (sorted by depth)" },
+    { id: "surface", target: "main", desc: "Water displacement and refraction" },
+    { id: "light", target: "main", desc: "Caustics and light" },
+    { id: "farTint", target: "main", desc: "Far-field tint (darkens the distance)" },
+    { id: "weather", target: "main", desc: "Foreground particles: rain, leaves, petals" },
+    { id: "ripples", target: "main", desc: "Cursor ripples" },
+    { id: "ui", target: "main", desc: "Overlay UI (names, entry buttons)" }
   ]);
   var LAYER_IDS = new Set(LAYERS.map((l) => l.id));
   function createLayerSet() {
@@ -390,7 +404,7 @@
     }
     return {
       add,
-      /** 按固定顺序遍历某一层(renderer 每帧调用) */
+      /** Walk one layer in its fixed order (called by the renderer every frame) */
       draw(layerId, ctx) {
         const list = lists.get(layerId);
         if (!list) throw new Error("Unknown draw layer: " + layerId);
@@ -398,7 +412,7 @@
       },
       count: (layerId) => (lists.get(layerId) || []).length,
       layerIds: () => [...LAYER_IDS],
-      /** 自检用:所有层都在表里、target 合法 */
+      /** Self-check: every layer is in the table and every target is valid */
       inspect: () => LAYERS.map((l) => ({ ...l, contributors: lists.get(l.id).length }))
     };
   }
@@ -563,11 +577,12 @@
         return rainAmount;
       },
       setDayPhase,
-      /** 光感总量 = 天气衰减 × 时段光感乘数 × 时段整层乘数(三者都是"光还剩多少",合成成一次乘法) */
+      /** Total light = weather attenuation × day-phase caustic multiplier × day-phase layer multiplier
+       *  (all three are "how much light is left", multiplied together once) */
       get causticAlpha() {
         return lerped().causticAlpha * day.causticMul * day.lm;
       },
-      /** 天气色罩 × 时段色罩 → 精确合成一道(见 composeGrade) */
+      /** Weather grade × day grade → one exactly composed grade (see composeGrade) */
       get grade() {
         return composeGrade(lerped().gradeAlpha, lerped().grade, day.dim, day.grade);
       },
@@ -693,7 +708,7 @@
       register,
       spawn,
       has: (id) => kinds.has(id),
-      /** kind 带出来的额外导出(例如锦鲤把 Koi 类给"自定义鱼"继承用) */
+      /** Extra exports from a kind (e.g. koi exposes the Koi class so custom fish can extend it) */
       exports: (id) => {
         var _a;
         return ((_a = kinds.get(id)) == null ? void 0 : _a.exports) || {};
@@ -1829,15 +1844,17 @@
       for (let i = 0; i < CAUSTIC_BLADES; i++) {
         out.push({
           cx: (R() * 1.8 - 0.4) * viewport.width,
-          // 允许飘到画面外,边缘才不会突然断掉
+          // Allowed to drift off-screen so edges never cut off abruptly
           cy: (R() * 1.8 - 0.4) * viewport.height,
           rot: R() * Math.PI * 2,
           spin: (R() - 0.5) * THEME.light.spin,
-          // ★ 尺寸是"光有多宽"的唯一开关。光带贴图本身就宽,铺太大会糊成一片云;
-          //   实测 0.30~0.50 时接近 1:1,光带保持"带状"而不是"团状"。
+          // NOTE: size is the only control over "how wide the light is". The light
+          // strip texture is already wide, and tiling it too large blurs into a
+          // cloud; measured, 0.30–0.50 is close to 1:1 and keeps the light as
+          // strips rather than blobs.
           size: base * (THEME.light.size[0] + R() * THEME.light.size[1]),
           amp: base * (0.16 + R() * 0.18),
-          // 漂移半径(原来 0.10~0.23,动得太慢)
+          // Drift radius (used to be 0.10–0.23, which moved too slowly)
           ph: R() * Math.PI * 2,
           sp: THEME.light.drift[0] + R() * THEME.light.drift[1],
           al: THEME.light.alpha[0] + R() * THEME.light.alpha[1]
@@ -1982,7 +1999,7 @@
       layers.add("floor", (g) => {
         if (pondScene) g.drawImage(pondScene, -margin, 0);
       }),
-      // 饲料:倒序绘制与第一轮一致(后撒的先画)
+      // Food: reverse order to match the first version (most recently dropped is drawn first)
       layers.add("food", (g) => {
         for (let i = foods.length - 1; i >= 0; i--) foods[i].draw(g);
       }),
@@ -1993,8 +2010,9 @@
         for (const fish of drawOrder) fish.draw(g);
       }),
       layers.add("surface", () => surface.draw()),
-      // 光感:环境给一个乘数(阴/雨压暗)。⚠️ GPU 光感路径只吃 alpha —— 所以天气靠 alpha 表达,
-      // 不能指望 extraScale(那个只有 CPU 分支认)。
+      // Light: the environment supplies a multiplier (overcast/rain dim it).
+      // NOTE: the GPU caustics path only respects alpha, so weather must be
+      // expressed through alpha; extraScale is only understood by the CPU branch.
       layers.add("light", (g) => {
         if (!config.enableCaustics) return;
         const k = environment ? environment.causticAlpha : 1;
@@ -2042,7 +2060,7 @@
   var lx2 = () => THEME.light.dir[0];
   var ly2 = () => THEME.light.dir[1];
   var Ripple = class {
-    /** profile 默认 = 鼠标涟漪那套(THEME.water.ripple);雨滴传自己的(同一套参数的派生) */
+    /** Default profile = the cursor-ripple one (THEME.water.ripple); raindrops pass their own (derived from the same parameters). */
     constructor(x, y, power, profile, deps) {
       const T = this.T = profile || THEME.water.ripple;
       this.viewport = deps && deps.viewport || { width: 1, height: 1 };
@@ -2218,7 +2236,7 @@
     const gap = T.flankOffset - T.flankFrac - T.ridgeFrac;
     if (gap > 0.05 || gap < -0.3) {
       rippleGeomWarned = true;
-      console.warn("[koi] \u6D9F\u6F2A\u51E0\u4F55:\u4EAE\u810A\u548C\u6697\u5E26\u4E4B\u95F4 " + (gap > 0 ? "\u7559\u4E86 " + gap.toFixed(2) : "\u91CD\u53E0\u4E86 " + (-gap).toFixed(2)) + "\u03BB(flankOffset " + T.flankOffset + " \u2212 flankFrac " + T.flankFrac + " \u2212 ridgeFrac " + T.ridgeFrac + ")\u2014\u2014 \u4EA4\u70B9\u5E94\u5F53\u521A\u597D\u642D\u4E0A(\xB10.05\u03BB \u5185)\u3002");
+      console.warn("[koi] Ripple geometry: bright ridge and dark band " + (gap > 0 ? "leave a gap of " + gap.toFixed(2) : "overlap by " + (-gap).toFixed(2)) + "\u03BB (flankOffset " + T.flankOffset + " \u2212 flankFrac " + T.flankFrac + " \u2212 ridgeFrac " + T.ridgeFrac + ") \u2014 they should just meet (within \xB10.05\u03BB).");
     }
   }
   var rippleScratch = null;
@@ -2527,11 +2545,10 @@
     width: 100%; background: var(--koi-panel, rgba(232,223,199,0.11));
     color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
     border-radius: 5px; padding: 4px 6px; font: inherit;
-    /* Sin esto el DESPLEGABLE (no el <select> cerrado) lo pinta el navegador
-       con su tema claro por defecto -> texto claro sobre fondo blanco,
-       ilegible. color-scheme le dice al navegador que use su paleta oscura
-       para los controles nativos de este elemento (afecta al popup, que no
-       se puede estilar con CSS normal). */
+    /* Without this the DROPDOWN (not the closed <select>) is painted by the browser
+       with its default light theme -> light text on a white background, unreadable.
+       color-scheme tells the browser to use its dark palette for native controls of
+       this element (it affects the popup, which cannot be styled with normal CSS). */
     color-scheme: dark;
 }
 #koi-settings-panel select option {
@@ -3080,10 +3097,11 @@
           }
         }
       }
-      /** 按权重随机挑一个品种(红白/黄金/孔雀…)。
-       *  原来这里还有"霓虹/单色"两个主题分支(上游留下的 fishTheme 属性)——
-       *  已按用户决定删掉:这个池塘是低饱和写实风,霓虹/灰阶是另一个产品,
-       *  而且默认档位就是它,那个下拉对用户等于没有。 */
+      /** Pick a breed at random by weight (Kohaku/Ogon/Kujaku…).
+       *  This used to have "neon" and "monochrome" theme branches (the upstream
+       *  fishTheme property). They were removed by user decision: this pond is a
+       *  low-saturation realistic scene, neon/greyscale belongs to another product,
+       *  and the default was already this one, so the dropdown did nothing for users. */
       pickBreed() {
         const breeds = this.type.breeds;
         let r = Math.random() * breeds.reduce((sum, b) => sum + b.w, 0), acc = 0, pick = breeds[0];
@@ -3127,7 +3145,7 @@
           this.spotRanges.push([u0, u1, varyHexColor(pick.spot || "#ffffff", tint * 0.6), 0.52]);
         }
       }
-      /** 碰撞推开:整体位移(身体各节一起挪,否则会把鱼扯直) */
+      /** Collision push: move the whole body (all segments together, otherwise the fish is stretched) */
       translate(dx, dy) {
         this.x += dx;
         this.y += dy;
@@ -3481,7 +3499,7 @@
       get impacts() {
         return impacts;
       },
-      /** 把数量凑到 target(不足就补;多了不动,等它自己落完) */
+      /** Bring the count up to target (spawn missing ones; extra ones are left to land on their own) */
       fill(target) {
         let live = this.count;
         for (let i = 0; i < cap && live < target; i++) {
@@ -3492,9 +3510,10 @@
         }
       },
       /**
-       * @param dt 秒
-       * @param target 当前该有多少条在场(天晴/关天气时传 0 ⇒ 落完就退休,不会永远循环)
-       * @param onImpact 撞到水面的回调(在原地起水坑)
+       * @param dt seconds
+       * @param target how many should be on screen now (0 = clear weather / feature
+       *        off, so they retire as they land instead of looping forever)
+       * @param onImpact callback when a streak hits the water (spawns a ring there)
        */
       update(dt, target = cap, onImpact) {
         for (let i = 0; i < cap; i++) {
@@ -3560,8 +3579,9 @@
       spawned++;
     }
     return {
-      /** 宿主属性(wallpaperPropertyListener / livelyPropertyListener)只写 config,**每帧在这里同步** */
-      /** 禁用后还要把雨收完(见 core/feature-registry.js 的 settleWhileDisabled) */
+      /** Host properties (wallpaperPropertyListener / livelyPropertyListener) only write config;
+       *  the sync happens here every frame. */
+      /** When disabled, rain still has to finish (see settleWhileDisabled in core/feature-registry.js) */
       settleWhileDisabled: true,
       update(dt) {
         const want = enabled ? Number(config.weather) || 0 : 0;
@@ -3573,7 +3593,8 @@
         field.update(dt);
       },
       layers: {
-        // 先雨坑(水面),再雨丝(空气)—— 两者都在 weather 层里,层表一个字没改
+        // Rings first (water surface), then streaks (air) — both on the
+        // weather layer, with the layer table untouched.
         weather: (g) => {
           field.draw(g);
           streaks.draw(g);
@@ -3650,7 +3671,7 @@
         return failedFiles.length;
       },
       failedFiles,
-      /** 全部素材就绪且一件不缺 —— 玩法据此决定"要不要生成" */
+      /** Every asset is ready and none is missing — the feature uses this to decide whether to spawn */
       get complete() {
         return expected > 0 && loaded === expected && failedFiles.length === 0;
       },
@@ -3766,8 +3787,10 @@
         swirl: rng() * 6.28,
         dvx: 0,
         dvy: 0,
-        /* life 由 simulation 统一递减并回收(它每帧 `foods[i].update(dt); life<=0 → splice`)。
-         * ★ 这里【不要自己 splice】:那会在引擎的倒序遍历里挪动下标,可能顺手删掉一粒真饲料。 */
+        /* life is decremented and cleaned up by simulation in one place (each frame:
+         * `foods[i].update(dt); life<=0 → splice`).
+         * NOTE: do **not** splice here yourself: that would shift indices during the
+         * engine's reverse iteration and could delete a real pellet. */
         update(dt) {
           this.life -= dt;
         },
@@ -3784,7 +3807,7 @@
       if (!assetErrorReported && sprites.ready) {
         assetErrorReported = true;
         console.error(
-          "[koi] \u81EA\u843D\u4E8B\u4EF6\u7D20\u6750\u7F3A\u5931,\u5DF2\u505C\u6B62\u751F\u6210(\u4E0D\u662F\u964D\u7EA7,\u662F\u9519\u8BEF):",
+          "[koi] idle-event assets missing, spawning stopped (this is an error, not a fallback):",
           sprites.failedFiles.join(", ")
         );
       }
@@ -3858,9 +3881,9 @@
       }
     }
     return {
-      /** 关掉后还要让在空中的落完、在水里的沉完(不留残景) */
+      /** When switched off, items in the air still land and items in the water still sink (no leftovers) */
       settleWhileDisabled: true,
-      /** 手动放一件(测试与后续"阵风"玩法用) */
+      /** Manually drop one item (for tests and later "gust" features) */
       drop,
       update(dt) {
         const want = enabled && config.idleEvents !== false && assetsOk();
@@ -3886,7 +3909,7 @@
         field.update(dt);
       },
       layers: {
-        // 层表里 weather 的语义就是"天气(雨/落叶/花瓣)这类前景粒子"——新层一个字没加
+        // In the layer table, weather means "foreground particles such as rain/leaves/petals" — no new layer was added
         weather: (g) => {
           field.draw(g);
           for (let i = 0; i < items.length; i++) drawItem(g, items[i]);
@@ -4016,7 +4039,7 @@
         write(hour);
         reported = hour;
       },
-      /** 预览/测试:把时刻钉住(小时,可小数);传 null 回到真实时间 */
+      /** Preview/test: pin the hour (may be fractional); pass null to follow the real clock */
       setClock(hours) {
         pinned = Number.isFinite(hours) ? (hours % 24 + 24) % 24 : null;
         return pinned;
@@ -4059,23 +4082,25 @@
       schoolSystem: context.schoolSystem,
       drawFish: context.drawFish
     });
-    creatures.register({ id: "koi-fish", title: "\u9526\u9CA4", create: koiKind.create, exports: koiKind });
-    features.register({ id: "clock", title: "\u65F6\u949F", create: () => {
+    creatures.register({ id: "koi-fish", title: "Koi", create: koiKind.create, exports: koiKind });
+    features.register({ id: "clock", title: "Clock", create: () => {
       const clock = createClock({ viewport: context.viewport });
       let on = true;
       return {
-        // 两个开关都开才画:玩法开关(setFeature)× 宿主属性/设置面板的 config.showClock。
-        // 和别的玩法一样每帧现读 config —— 只在创建时读一次的话,面板上拨了要重启才生效。
+        // Draws only when both are on: the feature switch (setFeature) × the host
+        // property / settings-panel value config.showClock. Like other features it
+        // reads config every frame — reading it once at creation would require a
+        // wallpaper restart after moving the panel slider.
         layers: { hud: (g) => {
           if (on && context.config.showClock !== false) clock.draw(g);
         } },
         setEnabled(next) {
           on = !!next;
         }
-        // 与第一轮一致:关掉只是不画,不是卸载
+        // Same as the first version: turning it off just stops drawing, it does not unload
       };
     } });
-    features.register({ id: "feeding", title: "\u6295\u5582", create: () => {
+    features.register({ id: "feeding", title: "Feeding", create: () => {
       const feeding = createFeeding({ config: context.config, foods: context.foods, Food: context.Food, spawnRipple: context.spawnRipple });
       return {
         interactions: { feed: feeding.feedAt },
@@ -4084,7 +4109,7 @@
         }
       };
     } });
-    features.register({ id: "customFish", title: "\u81EA\u5B9A\u4E49\u9C7C", create: () => {
+    features.register({ id: "customFish", title: "Custom Fish", create: () => {
       const make = () => createCustomFish({
         Koi: koiKind.Koi,
         koiType: context.types.get("koi"),
@@ -4113,12 +4138,12 @@
         }
       };
     } });
-    features.register({ id: "weather", title: "\u5929\u6C14", create: () => createWeather({
+    features.register({ id: "weather", title: "Weather", create: () => createWeather({
       config: context.config,
       viewport: context.viewport,
       environment: context.environment
     }) });
-    features.register({ id: "idleDrift", title: "\u843D\u53F6\u82B1\u74E3", create: () => createIdleDrift({
+    features.register({ id: "idleDrift", title: "Leaves & Petals", create: () => createIdleDrift({
       config: context.config,
       viewport: context.viewport,
       foods: context.foods,
@@ -4126,11 +4151,11 @@
       mouse: context.mouse,
       kois: context.kois
     }) });
-    features.register({ id: "dayCycle", title: "\u5149\u968F\u65F6\u95F4\u8D70", create: () => createDayCycle({
+    features.register({ id: "dayCycle", title: "Light Follows Real Time", create: () => createDayCycle({
       config: context.config,
       environment: context.environment
     }) });
-    features.register({ id: "overlay", title: "\u8986\u76D6\u5C42", create: () => {
+    features.register({ id: "overlay", title: "Overlay", create: () => {
       const overlay = createOverlay({ kois: context.kois, mouse: context.mouse });
       return { layers: { ui: (g) => overlay.draw(g) } };
     } });
@@ -4195,15 +4220,15 @@
       attachBrowserInput(router, canvas),
       attachDesktopBridge(router),
       attachProperties(config, population.syncStock),
-      // Gear + panel en pantalla: la unica forma de tocar ajustes cuando no
-      // hay WE/Lively ni el software propio (ver src/ui/settings-panel.js).
+      // Gear + panel on screen: the only way to touch settings when there is no
+      // WE/Lively and no standalone app (see src/ui/settings-panel.js).
       createSettingsPanel({ config })
     ];
     const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment });
     const loop = createLoop({
       paused: () => !!window.__koiPaused,
       fpsLimit: () => config.fps,
-      // 宿主(WE)推来的帧率上限,0 = 不限
+      // Frame cap pushed by the host (WE), 0 = unlimited
       update(dt) {
         time.elapsed += dt;
         simulation.update(dt);
@@ -4224,8 +4249,10 @@
       registerFeature: features.register,
       setFeature: (name, enabled) => features.setEnabled(name, enabled),
       /**
-       * 切天气。config.weather 是**唯一真源**(宿主属性也写它),所以这里必须一并写回 —
-       * 否则天气玩法每帧的同步会把直接改环境状态的那次调用覆盖掉(config 还是旧值)。
+       * Switch weather. config.weather is the **single source of truth** (the host
+       * property writes it too), so this must write it back as well — otherwise the
+       * weather feature's per-frame sync would overwrite a call that only changed the
+       * environment state (config would still hold the old value).
        */
       setWeather: (v) => {
         const i = environment.setWeather(v);
@@ -4267,7 +4294,7 @@
     try {
       app.setWeather(v);
     } catch (e) {
-      console.warn("[koi] \u672A\u77E5\u7684 weather \u53C2\u6570,\u5DF2\u5FFD\u7565:", v);
+      console.warn("[koi] unknown weather parameter, ignored:", v);
     }
   }
   app.start();

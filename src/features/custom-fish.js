@@ -9,13 +9,15 @@ const customKoiById = new Map();
 
 class CustomKoi extends Koi {
     constructor(def) {
-        // 2026-09-26:生物构造签名改成 (type, opts) —— 自定义鱼是"锦鲤身体 + 自定义外观",
-        // 所以显式继承锦鲤这个 kind,并声明 origin='custom'(种群系统按 origin 决定谁受鱼数管理)
+        // 2026-09-26: creature construction signature changed to (type, opts).
+        // A custom fish is "koi body + custom appearance", so it explicitly
+        // inherits the koi kind and declares origin='custom' (the population
+        // system uses origin to decide what is managed by fishCount).
         super(koiType, { custom: true, origin: 'custom' });
         this.custom = true;
         this.customId = def.id;
-        this.sizeMul = 0.50 + this.depth * 0.44;   // 自定义鱼是主角,给大一点
-        // 斑纹/鳞网/红唇/腹缘全部关掉 —— 用户涂什么就是什么
+        this.sizeMul = 0.50 + this.depth * 0.44;   // The custom fish is the star, so make it bigger
+        // Turn off patches/scales/red lips/belly edge — whatever the user paints is what shows
         this.spotRanges = [];
         this.net = 0; this.sheen = 0; this.kuchi = null; this.edge = null;
         this.applyCustomDef(def);
@@ -27,7 +29,7 @@ class CustomKoi extends Koi {
         if (def.skin && def.skin !== this.skinSrc) {
             this.skinSrc = def.skin;
             const im = new Image();
-            // 解码期间继续用旧纹理,不闪白
+            // Keep using the old texture while decoding so there is no white flash
             im.onload = () => {
                 this.skin = im; this.skinReady = true;
                 this.noseColor = noseColorOf(im);
@@ -44,7 +46,7 @@ function syncCustomFish() {
             kois.splice(i, 1); customKoiById.delete(k.customId);
         }
     }
-    customDefs.slice(0, 6).forEach(d => {          // 上限 6 条,再多就抢戏了
+    customDefs.slice(0, 6).forEach(d => {          // Cap at 6 so custom fish do not take over the pond
         if (!d || !d.id) return;
         let k = customKoiById.get(d.id);
         if (!k) {
@@ -70,9 +72,9 @@ function releaseFish(k) {
     k.heading = Math.random() * Math.PI * 2;
     k.angle = k.heading;
     k.speed = 0;
-    k.depth = Math.max(0.45, k.depth);      // 别一入水就沉到底看不见
+    k.depth = Math.max(0.45, k.depth);      // Do not sink to the bottom and vanish as soon as it enters
     k.drop = { t: 0, dur: 1.05, splashed: false };
-    // 入水点先起一圈很淡的预兆(主涟漪在 update 里按进度冒)
+    // A very faint hint at the entry point first (the main ripples follow in update as it drops)
     spawnRipple(cx, cy, 0.8 * config.rippleStrength);
 }
 
@@ -83,7 +85,7 @@ function checkRelease() {
     lastReleaseRaw = raw;
     let msg = null;
     try { msg = JSON.parse(raw); } catch (e) { return; }
-    // 陈旧的投放指令不要执行(否则每次刷新壁纸都会把鱼扔一次)
+    // Do not run a stale release command (otherwise every wallpaper refresh would throw the fish in again)
     if (!msg || !msg.id || Date.now() - msg.t > 15000) return;
     releaseFish(customKoiById.get(msg.id));
 }
@@ -99,12 +101,12 @@ function loadCustomFishFromStore() {
         const parsed = raw && JSON.parse(raw);
         customDefs = Array.isArray(parsed?.list) ? parsed.list.filter(d => d && typeof d.id === 'string') : [];
     } catch (e) {
-        customDefs = [];      // 存储不可用/内容坏了都不能把整池鱼拖垮
+        customDefs = [];      // Unavailable storage or corrupt content must never take the whole pond down
     }
     syncCustomFish();
 }
 
-// 编辑器保存后自动同步:同源跨窗口的 storage 事件
+// Auto-sync after the editor saves: same-origin storage event across windows
 listen('storage', e => {
     if (e.key === 'koi.custom.fish.v1') loadCustomFishFromStore();
 });

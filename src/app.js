@@ -1,11 +1,13 @@
-// 组合根:只做装配,不实现任何玩法/生物(2026-09-26 第二轮重构)
+// Composition root: only wires things together; no gameplay or creatures live here
+// (second refactor, 2026-09-26).
 //
-// 装配顺序(有依赖关系,别调):
-//   设置/视图/实体数组 → 注册表(生物/层/输入) → 内置生物与玩法(builtins.js)
-//   → 种群(按鱼数补/裁库存鱼) → 模拟 → 宿主适配(浏览器输入/桌面桥/属性)
-//   → 渲染器(自己的内建层)→ 帧循环
+// Wiring order (dependencies matter, do not reorder):
+//   settings/view/entity arrays → registries (creatures/layers/input) → built-in
+//   creatures and gameplay (builtins.js) → population (top up or trim to the fish
+//   count) → simulation → host adapters (browser input/desktop bridge/properties)
+//   → renderer (its own built-in layers) → frame loop.
 //
-// 对外接口(旧宿主/测试用的就是这一层):
+// Public interface (what old hosts/tests use):
 //   start/stop · registerFishType · spawnFish · registerInteraction · setInteraction
 //   setFeature · dispose · inspect
 import { createFishTypes } from './pond/types.js';
@@ -47,19 +49,21 @@ export function createPondApp(canvas) {
     const { drawFish } = createFishRenderer({ config });
     const { Food } = createFood({});
 
-    // ---- 注册表 ----
+    // ---- Registries ----
     const creatures = createCreatureRegistry({ types });
     const layers = createLayerSet();
-    // 环境状态(天气):状态机在这里,预设值在 theme.js,光/色罩由 renderer 每帧读它
+    // Environment state (weather): the state machine lives here, presets in theme.js,
+    // and light/grade are read by the renderer every frame.
     const environment = createEnvironment({ config });
     const router = createInputRouter(mouse);
-    // 装配层只准备"能力",不点名任何具体生物/玩法(builtins.js 才是清单)
+    // The assembly layer only prepares "capabilities" and names no concrete
+    // creature/feature (builtins.js is the list).
     const context = { config, viewport, time, kois, foods, mouse, spawnRipple, repository, Food,
         types, creatures, layers, input: router, schoolSystem, drawFish, environment };
     const features = createFeatureRegistry({ context, layers, input: router });
     registerBuiltins({ creatures, features, context });
 
-    // ---- 种群:只有 origin='stock' 的实例受"鱼数"设置管理 ----
+    // ---- Population: only instances with origin='stock' are managed by the fish-count setting ----
     const population = createPopulation({
         list: kois, registry: creatures, config,
         onAfterSync: () => features.get('customFish')?.syncCustomFish?.()
@@ -73,14 +77,14 @@ export function createPondApp(canvas) {
         attachBrowserInput(router, canvas),
         attachDesktopBridge(router),
         attachProperties(config, population.syncStock),
-        // Gear + panel en pantalla: la unica forma de tocar ajustes cuando no
-        // hay WE/Lively ni el software propio (ver src/ui/settings-panel.js).
+        // Gear + panel on screen: the only way to touch settings when there is no
+        // WE/Lively and no standalone app (see src/ui/settings-panel.js).
         createSettingsPanel({ config })
     ];
     const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment });
     const loop = createLoop({
         paused: () => !!window.__koiPaused,
-        fpsLimit: () => config.fps,              // 宿主(WE)推来的帧率上限,0 = 不限
+        fpsLimit: () => config.fps,              // Frame cap pushed by the host (WE), 0 = unlimited
         update(dt) {
             time.elapsed += dt;
             simulation.update(dt);
@@ -98,8 +102,10 @@ export function createPondApp(canvas) {
         registerFeature: features.register,
         setFeature: (name, enabled) => features.setEnabled(name, enabled),
         /**
-         * 切天气。config.weather 是**唯一真源**(宿主属性也写它),所以这里必须一并写回 —
-         * 否则天气玩法每帧的同步会把直接改环境状态的那次调用覆盖掉(config 还是旧值)。
+         * Switch weather. config.weather is the **single source of truth** (the host
+         * property writes it too), so this must write it back as well — otherwise the
+         * weather feature's per-frame sync would overwrite a call that only changed the
+         * environment state (config would still hold the old value).
          */
         setWeather: v => { const i = environment.setWeather(v); config.weather = i; return i; },
         dispose() {
@@ -117,11 +123,13 @@ export function createPondApp(canvas) {
 export const app = createPondApp(document.getElementById('wallpaper-canvas'));
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) window.__pondDebug = app;
-// 预览/联调用:index.html?weather=rain|clear —— 宿主里没有这个参数,
-// 正式版不出现任何 UI(天气只由宿主属性 config.weather 控制)。它同时是"网页 demo 那一路"的入口。
-// ⚠️ 参数写错(例如老的 ?weather=overcast)只警告,不能让整页挂掉 —— 顶部抛异常 = 白屏。
+// Preview/dev: index.html?weather=rain|clear — the host has no such parameter; the
+// release build shows no UI (weather is controlled only by the host property
+// config.weather). It is also the entry point for the "web demo" path.
+// Warning: a wrong value (e.g. the old ?weather=overcast) must only warn; it must
+// never take the page down — an exception at the top level means a blank screen.
 if (params.has('weather')) {
     const v = params.get('weather');
-    try { app.setWeather(v); } catch (e) { console.warn('[koi] 未知的 weather 参数,已忽略:', v); }
+    try { app.setWeather(v); } catch (e) { console.warn('[koi] unknown weather parameter, ignored:', v); }
 }
 app.start();

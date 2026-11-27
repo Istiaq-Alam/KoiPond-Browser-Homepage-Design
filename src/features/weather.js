@@ -3,22 +3,31 @@ import { createRainStreaks } from '../render/rain-streaks.js';
 import { THEME } from '../shared/legacy-assets.js';
 
 /**
- * 天气玩法(2026-09-26):晴 / 阴 / 雨。
+ * Weather feature (2026-09-26): clear / overcast / rain.
  *
- * 它做三件事,且只做这三件:
- *   ① 每帧把 config.weather(宿主属性的数字下标)同步进 environment(状态 + 平滑过渡)
- *   ② 下雨时按秒率生成雨环,画在 **weather 层**(层表里在 farTint 之后、鼠标涟漪之前)
- *   ③ 自己被 setFeature('weather', ...) 关掉时停止生成,雨自然下完(不硬清屏)
+ * It does exactly three things:
+ *   1. Every frame it syncs config.weather (the host property's numeric index)
+ *      into environment (state + smooth transition).
+ *   2. While raining it spawns raindrop rings at a per-second rate and draws them
+ *      on the **weather layer** (after farTint, before cursor ripples).
+ *   3. When disabled via setFeature('weather', ...) it stops spawning and lets the
+ *      rain finish falling naturally (no hard clear).
  *
- * 光与色罩不在这里 —— render/renderer.js 每帧读 environment 施加(它才知道画布)。
+ * Light and colour grading are not here — render/renderer.js reads environment
+ * every frame and applies them (it is the module that owns the canvas).
  *
- * 不冲突的三条(见 tools/test-modules.mjs 里对应的断言):
- *   · 晴 = 与今天逐帧一致(不开天气时这条链路等于没接:不生成雨环、光感 alpha ×1、色罩 alpha 0)
- *   · 雨环用**自己的数组 + 自己的上限**,再大的雨也挤不掉鼠标涟漪;且只走 Canvas 路径
- *   · 雨点位置用 environment 的**独立随机流**,绝不碰共享 Math.random(否则会改掉鱼的随机序列)
+ * Three rules that avoid conflicts (see the matching assertions in
+ * tools/test-modules.mjs):
+ *   - Clear = today's look frame for frame. With weather off this path is
+ *     effectively disconnected: no rain rings, caustic alpha ×1, grade alpha 0.
+ *   - Rain rings use **their own array and their own cap**, so even heavy rain
+ *     cannot crowd out cursor ripples, and they take the Canvas path only.
+ *   - Drop positions come from environment's **independent random stream** and
+ *     never touch the shared Math.random (which would change the fish sequence).
  */
 export function createWeather({ config, viewport, environment }) {
-    // 雨环剖面 = 鼠标涟漪那套参数的派生(同一种水,只是更小更淡、关掉暗带)
+    // Ring profile is derived from the cursor-ripple parameters (same water,
+    // just smaller, fainter, and without the dark trough band).
     const T = THEME.water.ripple;
     const rain = (THEME.weather && THEME.weather.rain && THEME.weather.rain.rain) || {};
     const profile = Object.freeze({
@@ -30,13 +39,15 @@ export function createWeather({ config, viewport, environment }) {
         ...(rain.maxLive ? { maxLive: rain.maxLive } : {})
     });
     const field = createRainRipples({ viewport, config, profile });
-    // 雨丝:空中的雨。它的**落点**才是水面雨坑的来源 —— 看得见"滴—坑"因果,才不像两层贴图。
-    // 随机流仍用 environment 的(固定种子 ⇒ 雨点分布可复现),绝不碰 Math.random。
+    // Streaks: the rain in the air. Their **impact point** is the source of the
+    // surface rings — seeing the "drop → ring" cause and effect is what stops it
+    // looking like two pasted layers. Randomness still comes from environment's
+    // fixed-seed stream (reproducible drop distribution), never Math.random.
     const streaks = createRainStreaks({ viewport, streak: rain.streak || {}, rng: environment.rng });
     let enabled = true;
-    let spawned = 0;                     // 诊断用:累计生成的水坑数
+    let spawned = 0;                     // Diagnostics: total surface rings spawned
 
-    /** 雨丝撞到水面 → 原地起一个坑(半径/寿命由雨滴剖面决定) */
+    /** A streak hits the water → spawn a ring right there (radius/life from the drop profile) */
     function onImpact(x, y) {
         const p = rain.power || [0.10, 0.25];
         field.spawn(x, y, environment.range(p[0], p[1]));
@@ -44,29 +55,36 @@ export function createWeather({ config, viewport, environment }) {
     }
 
     return {
-        /** 宿主属性(wallpaperPropertyListener / livelyPropertyListener)只写 config,**每帧在这里同步** */
-        /** 禁用后还要把雨收完(见 core/feature-registry.js 的 settleWhileDisabled) */
+        /** Host properties (wallpaperPropertyListener / livelyPropertyListener) only write config;
+         *  the sync happens here every frame. */
+        /** When disabled, rain still has to finish (see settleWhileDisabled in core/feature-registry.js) */
         settleWhileDisabled: true,
 
         update(dt) {
-            // 启用时:宿主属性是唯一真源(它写 config.weather,这里每帧同步)
-            // 禁用时:目标固定为晴 —— 天色平滑过渡回中性,雨丝落完即退休,不留残景
+            // Enabled: the host property is the single source of truth (it writes
+            // config.weather, read here each frame).
+            // Disabled: the target is fixed at clear — the sky eases back to
+            // neutral, streaks fall out and retire, no leftovers.
             const want = enabled ? (Number(config.weather) || 0) : 0;
             if (want !== environment.targetIndex) environment.setWeather(want);
             environment.update(dt);
-            // 雨丝的"在场条数"由环境给(晴=0 ⇒ 落完就退休);关掉玩法时连水坑也不再生成
+            // The number of streaks on screen comes from the environment
+            // (clear = 0, so they retire as they land); when the feature is off
+            // no new rings are spawned either.
             const wantStreaks = enabled ? environment.rainSpawnCount() : 0;
             streaks.fill(wantStreaks);
             streaks.update(dt, wantStreaks, enabled ? onImpact : null);
             field.update(dt);
         },
         layers: {
-            // 先雨坑(水面),再雨丝(空气)—— 两者都在 weather 层里,层表一个字没改
+            // Rings first (water surface), then streaks (air) — both on the
+            // weather layer, with the layer table untouched.
             weather: g => { field.draw(g); streaks.draw(g); }
         },
         setEnabled(on) {
             enabled = !!on;
-            // 关掉 = 回到晴(不是"冻在当前天色");重新打开 = 回到宿主选的那档
+            // Off = back to clear (not "freeze the current sky"); on = return to
+            // whichever setting the host has chosen.
             environment.setWeather(enabled ? (Number(config.weather) || 0) : 0);
         },
         dispose() { field.clear(); streaks.clear(); },

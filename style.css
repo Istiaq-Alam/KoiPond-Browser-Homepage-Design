@@ -6,9 +6,11 @@
 
 body {
   overflow: hidden;
-  /* 加载期露出来的底色。原来是亮绿 #8aac86(实测 rgb(138,172,134)、亮度 148),
-     而池塘照片的中位色只有 93 —— 「页面起来但 canvas 还没画第一帧」那一段就是整屏亮绿。
-     改成深水色(与 theme 的 --koi-bg 同一档),读起来就是水。 */
+  /* Base colour revealed during loading. This used to be bright green #8aac86
+     (measured rgb(138,172,134), brightness 148), while the pond photo's median colour
+     is only 93 — so the stretch of "page is up but the canvas has not drawn its first
+     frame" was a full screen of bright green. It is now deep water (same range as the
+     theme's --koi-bg), so it reads as water. */
   background-color: #0a1f20;
   width: 100vw;
   height: 100vh;

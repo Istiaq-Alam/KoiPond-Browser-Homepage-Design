@@ -1,25 +1,33 @@
-// 绘制层次表 —— 全项目**唯一**的绘制顺序定义(2026-09-26 第二轮重构)
+// Draw-layer table — the **single** definition of draw order in the whole
+// project (second refactor, 2026-09-26).
 //
-// 为什么要有这张表:第一轮把渲染拆成了模块,但顺序还写死在 renderer.draw() 里:
-//   池底 → 时钟 → 食物 → 鱼(按深度排序)→ 水面 → 光感 → 远场调色 → 涟漪 → 界面
-// 于是"加一个新玩法"(雨、荷花、环境声可视化…)**必须去改 renderer.js**,顺序一改就可能
-// 影响所有既有层。现在顺序在这张表里,玩法只能往已有的层里"投稿",不能自己插队。
+// Why this table exists: the first refactor split rendering into modules but
+// kept the order hard-coded in renderer.draw():
+//   pond floor → clock → food → fish (sorted by depth) → water surface →
+//   caustics → far tint → ripples → UI
+// So adding a new feature (rain, lotus, ambient audio visualisation…) **meant
+// editing renderer.js**, and a change of order could affect every existing layer.
+// Now the order lives here; features contribute to an existing layer and cannot
+// insert themselves between layers.
 //
-// target:under = 画在 underCanvas 上(会经过水面位移/折射),main = 画在主画布上
+// target: under = drawn on underCanvas (goes through water displacement /
+// refraction), main = drawn on the main canvas.
 //
-// ⚠️ 层的**相对顺序**属于用户可见行为(曾经逐版调过),不要为了新功能随意调换;
-//    真需要新层时,在表里挑一个语义位置加(并同步 docs/architecture.md)。
+// Warning: the **relative order** of layers is user-visible behaviour (it has
+// been tuned version by version), so do not reorder it casually for a new
+// feature. If a genuinely new layer is needed, pick a semantically sensible
+// position in the table (and update docs/architecture.md).
 export const LAYERS = Object.freeze([
-    { id: 'floor',     target: 'under', desc: '池底与水底纹理' },
-    { id: 'hud',       target: 'under', desc: '时钟/字幕这类"沉在水下"的界面层' },
-    { id: 'food',      target: 'under', desc: '饲料' },
-    { id: 'creatures', target: 'under', desc: '鱼与其他生物(按 depth 排序)' },
-    { id: 'surface',   target: 'main',  desc: '水面位移与折射' },
-    { id: 'light',     target: 'main',  desc: '焦散/光感' },
-    { id: 'farTint',   target: 'main',  desc: '远场调色(把远处压暗)' },
-    { id: 'weather',   target: 'main',  desc: '天气(雨/落叶/花瓣)这类前景粒子' },
-    { id: 'ripples',   target: 'main',  desc: '鼠标涟漪' },
-    { id: 'ui',        target: 'main',  desc: '界面覆盖层(名字、入口按钮)' }
+    { id: 'floor',     target: 'under', desc: 'Pond floor and bottom texture' },
+    { id: 'hud',       target: 'under', desc: 'Interface layer "under the water" (clock/subtitles)' },
+    { id: 'food',      target: 'under', desc: 'Food pellets' },
+    { id: 'creatures', target: 'under', desc: 'Fish and other creatures (sorted by depth)' },
+    { id: 'surface',   target: 'main',  desc: 'Water displacement and refraction' },
+    { id: 'light',     target: 'main',  desc: 'Caustics and light' },
+    { id: 'farTint',   target: 'main',  desc: 'Far-field tint (darkens the distance)' },
+    { id: 'weather',   target: 'main',  desc: 'Foreground particles: rain, leaves, petals' },
+    { id: 'ripples',   target: 'main',  desc: 'Cursor ripples' },
+    { id: 'ui',        target: 'main',  desc: 'Overlay UI (names, entry buttons)' }
 ]);
 
 const LAYER_IDS = new Set(LAYERS.map(l => l.id));
@@ -39,7 +47,7 @@ export function createLayerSet() {
     }
     return {
         add,
-        /** 按固定顺序遍历某一层(renderer 每帧调用) */
+        /** Walk one layer in its fixed order (called by the renderer every frame) */
         draw(layerId, ctx) {
             const list = lists.get(layerId);
             if (!list) throw new Error('Unknown draw layer: ' + layerId);
@@ -47,7 +55,7 @@ export function createLayerSet() {
         },
         count: layerId => (lists.get(layerId) || []).length,
         layerIds: () => [...LAYER_IDS],
-        /** 自检用:所有层都在表里、target 合法 */
+        /** Self-check: every layer is in the table and every target is valid */
         inspect: () => LAYERS.map(l => ({ ...l, contributors: lists.get(l.id).length }))
     };
 }

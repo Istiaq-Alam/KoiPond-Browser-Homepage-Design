@@ -3,9 +3,12 @@ import { varyHexColor } from '../../shared/math.js';
 import { createBehavior } from '../behavior.js';
 
 /**
- * 锦鲤 —— 默认生物 kind('koi-fish')。2026-09-26 第二轮从 pond/fish.js 搬进 pond/creatures/,
- * 顺便把"只有一种实体"的假设去掉:类型由注册表解析后传进来,自己声明碰撞契约与 translate()。
- * 身体数学、花纹、行为混入**逐行保持原样**(行为不允许在这次重构里变)。
+ * Koi — the default creature kind ('koi-fish'). Moved from pond/fish.js to
+ * pond/creatures/ in the second refactor (2026-09-26), and the "only one entity
+ * exists" assumption was removed: the type is resolved by the registry and passed
+ * in, and this kind declares its own collision contract and translate().
+ * Body maths, patterns and the behaviour mixin are **kept line for line**
+ * (behaviour was not allowed to change in this refactor).
  */
 export function createKoiCreature({ config, viewport, time, kois, foods, mouse, spawnRipple, schoolSystem, drawFish }) {
 const { schools, trailPoint, QUEUE_LEN, SOLO_RATIO, SCHOOL_COUNT, SCHOOL_PERCEIVE_K, SCHOOL_PERCEIVE_MIN, SEP_W, ALIGN_W, COH_W, MAX_STEER } = schoolSystem;
@@ -14,14 +17,16 @@ class Koi {
         this.type = type;
         this.typeId = type.id;
         this.segmentSpacing = this.type.segmentSpacing;
-        // origin 决定"谁拥有它":stock=受鱼数设置管理 / spawned=手动投放 / custom=自定义鱼。
-        // (第一轮用 `!custom` 反推"是不是库存鱼",于是任何新生物都会被鱼数设置裁掉 —— 见 population.js)
+        // origin decides "who owns it": stock = managed by the fish-count setting,
+        // spawned = added manually, custom = user-made fish.
+        // (The first version inferred "is this a stock fish" from `!custom`, so any
+        // new creature was culled by the fish-count setting — see population.js.)
         this.origin = opts.origin || 'spawned';
-        // 自定义鱼才有的字段(默认锦鲤全为 null / false,不影响任何既有分支)
+        // Fields only custom fish use (all null/false on a default koi; no existing branch is affected)
         this.custom = opts.custom === true;
-        this.drop = null;         // 投放动画状态:{t, dur, splashed}(见 releaseFish)
-        this.shape = this.type.shape ? KOI_SHAPE.clampShape(this.type.shape) : null;        // 部位倍率(见 koishape.js 的 DEFAULTS)
-        this.skin = null;         // 用户涂抹的纹理(HTMLImageElement)
+        this.drop = null;         // Release animation state: {t, dur, splashed} (see releaseFish)
+        this.shape = this.type.shape ? KOI_SHAPE.clampShape(this.type.shape) : null;        // Part multipliers (see DEFAULTS in koishape.js)
+        this.skin = null;         // Texture painted by the user (HTMLImageElement)
         this.skinReady = false;
         this.name = '';
         this.x = Math.random() * viewport.width;
@@ -32,9 +37,9 @@ class Koi {
         this.maxForce = 0.03;
 
         this.pickBreed();
-        // 尺寸和深浅差异:没有这个,一池鱼像复制粘贴
+        // Size and depth variation: without this the pond looks copy-pasted
         this.depth = Math.random();
-        // 整体再缩小约 17%，但仍保留能一眼辨认的小鱼与大鱼。
+        // Shrink the whole fish by about 17% while keeping small and large fish clearly distinguishable.
         this.sizeMul = 0.40 + this.depth * 0.56;
 
         this.segments = [];
@@ -43,8 +48,9 @@ class Koi {
             this.segments.push({ x: this.x, y: this.y });
         }
         this.angle = Math.atan2(this.vy, this.vx);
-        // 运动控制器：不使用航点或路径。heading/turnRate/speed 是唯一的运动状态，
-        // vx/vy 仅是由它们导出的兼容值，供既有绘制和距离逻辑使用。
+        // Motion controller: no waypoints or paths. heading/turnRate/speed are the
+        // only motion state; vx/vy are compatibility values derived from them for
+        // existing drawing and distance logic.
         this.heading = this.angle;
         this.turnRate = 0;
         this.speed = Math.hypot(this.vx, this.vy);
@@ -52,23 +58,27 @@ class Koi {
         this.bodyAngle = this.heading + Math.PI;
 
         const bodyLen = (this.numSegments - 1) * this.segmentSpacing * config.fishSize * this.sizeMul;
-        this.waveFreq = 1.00 + Math.random() * 0.55;         // 摆尾频率
-        this.waveLen  = 4.3 + Math.random() * 2.3;           // 沿身体的相位差(≈波长)
-        this.waveEnv  = bodyLen * (0.070 + Math.random() * 0.060);   // 尾端侧向幅度(约 0.07~0.13 体长)
-        // 碰撞体:一条胶囊(脊柱第 0~9 节) + 身体半宽。长条形不能用圆判定。
+        this.waveFreq = 1.00 + Math.random() * 0.55;         // Tail-beat frequency
+        this.waveLen  = 4.3 + Math.random() * 2.3;           // Phase difference along the body (≈ wavelength)
+        this.waveEnv  = bodyLen * (0.070 + Math.random() * 0.060);   // Lateral amplitude at the tail (about 0.07–0.13 body lengths)
+        // Collision body: one capsule (spine segments 0–9) plus body half-width. A
+        // long body cannot be approximated with a circle.
         this.collHalf = bodyLen * 0.5;
         this.collR    = bodyLen * this.type.collisionRadius;
-        // 碰撞契约(第二轮):碰撞系统只认这个描述符,不再假设对方是 12 节锦鲤
+        // Collision contract (second refactor): the collision system only reads this
+        // descriptor and no longer assumes a 12-segment koi.
         this.collision = { shape: 'capsule', half: this.collHalf, r: this.collR, end: this.type.collisionEnd };
-        this.burstRate = 0.30 + Math.random() * 0.35;        // ④ 间歇式游动的节奏
+        this.burstRate = 0.30 + Math.random() * 0.35;        // (4) Rhythm of intermittent swimming
         this.burstPhase = Math.random() * Math.PI * 2;
         this.turnBias = 0;
         this.turnBiasTarget = (Math.random() - 0.5) * 0.20;
         this.turnBiasTimer = 1.5 + Math.random() * 2.5;
         this.cruisePhase = Math.random() * Math.PI * 2;
-        // 25% 独游;其余随机分到 3 个群里。不同群之间只保持间距,不互相聚合。
-        // 轮转而不是随机:随机分配实测出现过 群0:25 / 群1:15 / 群2:21,
-        // 三群大小差一倍,一眼就看出不是三群而是一大两小。
+        // 25% swim solo; the rest are assigned to one of 3 schools. Different schools
+        // only keep their distance from each other, they do not cohere.
+        // Assignment rotates instead of being random: random assignment produced
+        // 25/15/21 in practice, making the three schools differ by 2× and read as one
+        // big school and two small ones.
         this.schoolId = Math.random() < this.type.soloRatio ? -1 : (schoolSystem.nextSchool());
 
         this.schoolFrac = Math.random();
@@ -97,10 +107,11 @@ class Koi {
         }
     }
 
-    /** 按权重随机挑一个品种(红白/黄金/孔雀…)。
-     *  原来这里还有"霓虹/单色"两个主题分支(上游留下的 fishTheme 属性)——
-     *  已按用户决定删掉:这个池塘是低饱和写实风,霓虹/灰阶是另一个产品,
-     *  而且默认档位就是它,那个下拉对用户等于没有。 */
+    /** Pick a breed at random by weight (Kohaku/Ogon/Kujaku…).
+     *  This used to have "neon" and "monochrome" theme branches (the upstream
+     *  fishTheme property). They were removed by user decision: this pond is a
+     *  low-saturation realistic scene, neon/greyscale belongs to another product,
+     *  and the default was already this one, so the dropdown did nothing for users. */
     pickBreed() {
         const breeds = this.type.breeds;
         let r = Math.random() * breeds.reduce((sum, b) => sum + b.w, 0), acc = 0, pick = breeds[0];
@@ -117,15 +128,16 @@ class Koi {
         const tint = (Math.random() - 0.5) * 0.18;
         this.color = varyHexColor(pick.body, tint);
 
-        // 花纹特征
-        this.net = (pick.net || 0) * (0.75 + Math.random() * 0.5);      // 每条鱼的网纹强度也有差
+        // Pattern features
+        this.net = (pick.net || 0) * (0.75 + Math.random() * 0.5);      // Scale-net strength also varies per fish
         this.sheen = (pick.sheen || 0) * (0.8 + Math.random() * 0.4);
         this.kuchi = pick.kuchi ? varyHexColor(pick.kuchi, tint * 0.6) : null;
         this.edge = pick.edge ? varyHexColor(pick.edge, tint * 0.6) : null;
 
-        // ★ 必须和 Koi.draw 里的 BODY_SPAN 完全一致。
-        //   这里曾经是 0.86 而 draw 里是 0.78 —— 斑块的 u 区间整体偏后,
-        //   超出体长的部分还会被轮廓裁掉,看着就是"斑长错了位置"。
+        // NOTE: this must match BODY_SPAN in Koi.draw exactly.
+        // It used to be 0.86 here while draw used 0.78 — every patch's u range
+        // shifted toward the tail, and parts beyond the body were clipped by the
+        // outline, which read as "the patches are in the wrong place".
         const BODY_SPAN = 0.78, NSEG = 11;
         this.spotRanges = [];
         const patches = pick.patches || [];
@@ -133,7 +145,8 @@ class Koi {
             const pt = patches[k];
             const segs = pt.segs || [];
             if (!segs.length) continue;
-            // 段号 → u 区间。每块斑的宽度和颜色都各自独立(轻微色差更自然)
+            // Segment numbers → u range. Each patch keeps its own width and colour
+            // (a slight colour difference looks more natural).
             const u0 = Math.min(BODY_SPAN, segs[0] / NSEG);
             const u1 = Math.min(BODY_SPAN, (segs[segs.length - 1] + 1) / NSEG);
             this.spotRanges.push([
@@ -142,7 +155,7 @@ class Koi {
                 pt.pw || 0.5
             ]);
         }
-        // 兼容旧的 heads 写法(霓虹/单色主题还在用)
+        // Support the old heads form (still used by the neon/monochrome themes)
         if (!patches.length && pick.heads && pick.heads.length) {
             const u0 = Math.min(BODY_SPAN, pick.heads[0] / NSEG);
             const u1 = Math.min(BODY_SPAN, (pick.heads[pick.heads.length - 1] + 1) / NSEG);
@@ -150,7 +163,7 @@ class Koi {
         }
     }
 
-    /** 碰撞推开:整体位移(身体各节一起挪,否则会把鱼扯直) */
+    /** Collision push: move the whole body (all segments together, otherwise the fish is stretched) */
     translate(dx, dy) {
         this.x += dx; this.y += dy;
         const S = this.segments;
@@ -161,7 +174,8 @@ class Koi {
 Object.assign(Koi.prototype, createBehavior({ config, viewport, time, kois, foods, mouse, spawnRipple, schoolSystem }));
 Koi.prototype.draw = function(ctx) { (this.type.draw || drawFish).call(this, ctx); };
 
-// create 是注册表用的入口;Koi 只暴露给"要继承锦鲤身体"的既有功能(自定义鱼)。
-// 新生物请写自己的 creature kind,不要继承这个类。
+// create is the entry point used by the registry; Koi is only exposed for existing
+// features that need to inherit the koi body (custom fish). New creatures should
+// write their own creature kind instead of extending this class.
 return { create: (type, opts) => new Koi(type, opts), Koi };
 }

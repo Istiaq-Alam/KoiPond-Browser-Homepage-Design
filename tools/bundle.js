@@ -1,13 +1,13 @@
-/* Recompila src/app.js (y todo lo que importa) en src/app.bundle.js.
-   Necesario porque index.html ya no puede cargar src/app.js como
-   type="module": bajo file:// (Wallpaper Engine, doble clic, Lively, o
-   cualquier app que sirva el HTML sin servidor) Chromium bloquea los
-   modulos ES por CORS y la pagina se queda en blanco.
+/* Rebuilds src/app.js (and everything it imports) into src/app.bundle.js.
+   Needed because index.html can no longer load src/app.js as type="module":
+   under file:// (Wallpaper Engine, double-clicking index.html, Lively, or any app
+   that serves the HTML without a server) Chromium blocks ES modules for CORS
+   reasons and the page stays blank.
 
-   Uso:
-     npm install esbuild --no-save   (una vez, si no esta ya instalado)
+   Usage:
+     npm install esbuild --no-save   (once, if not already installed)
      node tools/bundle.js
-   Se ejecuta cada vez que se edite algo dentro de src/. */
+   Run it whenever anything inside src/ is edited. */
 const path = require('path');
 const esbuild = require('esbuild');
 

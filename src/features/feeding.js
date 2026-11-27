@@ -1,16 +1,16 @@
-
 export function createFeeding({ config, foods, Food, spawnRipple }) {
 function feedAt(x, y) {
     if (config.enableFeeding) {
-        // 一次撒一小把饲料,而不是一粒。
-        // 这样几条鱼会各自锁定最近的一粒 —— 一撒下去就有一群围过来,而不是只有一条有份。
+        // Scatter a small handful of pellets instead of one.
+        // Each fish then locks onto a nearby pellet, so several fish come over
+        // at once instead of only one getting a share.
 
-        const N = 20;                                      // 每次 20 粒
-        const MAX_FOOD = 240;                              // 上限,防止狂点堆爆
-        const startIdx = foods.length;                     // 只给"新撒的这批"做落水弹跳
+        const N = 20;                                      // 20 pellets per click
+        const MAX_FOOD = 240;                              // Cap, so rapid clicking cannot flood the pond
+        const startIdx = foods.length;                     // Only the new batch gets a splash bounce
         for (let i = 0; i < N && foods.length < MAX_FOOD; i++) {
             let a = Math.random() * Math.PI * 2;
-            let d = 8 + Math.pow(Math.random(), 0.60) * 48; // 8~56px,中心稍密
+            let d = 8 + Math.pow(Math.random(), 0.60) * 48; // 8–56px, slightly denser at the centre
             const fx = x + Math.cos(a) * d;
             const fy = y + Math.sin(a) * d * 0.85;
             foods.push(new Food(fx, fy));

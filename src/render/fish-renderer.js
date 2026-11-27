@@ -1,11 +1,13 @@
 import { THEME, KOI_SHAPE } from '../shared/legacy-assets.js';
 import { shadeColor, varyHexColor, hexRgba, mixHex, traceSmooth } from '../shared/math.js';
 import { drawSkinOnBody } from './fish-skin.js';
-/* ★ 光向【每帧现读】,不再在加载时解构。
- *   原来是 `const [lx(), ly()] = THEME.light.dir` —— 加载时固化,
- *   之后运行时光向转了也【完全不动】(影子/涟漪/时钟偏移全都不跟),典型的"改了没反应"。
- *   这是"光随时间走"(experiments/day-phase)的前提。
- *   ⚠️ THEME.light.dir 必须保持【单位向量】:多处拿它做投影与偏移量。 */
+/* Light direction is read **every frame**, not destructured at load time.
+ * It used to be `const [lx(), ly()] = THEME.light.dir`, fixed at load, so when
+ * the light direction turned at run time nothing moved (shadows, ripples and
+ * clock offset all ignored it) — the classic "I changed it and nothing happened".
+ * This is a prerequisite for "light follows real time" (experiments/day-phase).
+ * Note: THEME.light.dir must stay a **unit vector** — several places use it for
+ * projections and offsets. */
 const lx = () => THEME.light.dir[0];
 const ly = () => THEME.light.dir[1];
 const WATER_TINT = THEME.water.tint;
@@ -19,7 +21,7 @@ function drawFish(ctx) {
 
         if (this.drop) {
             const p = Math.min(1, this.drop.t / this.drop.dur);
-            const sink = 1 - p * (2 - p);                 // easeOutQuad:越落越慢
+            const sink = 1 - p * (2 - p);                 // easeOutQuad: slows down as it drops
             const c = this.segments[0];
             const sc = 1 + 0.85 * sink;
             ctx.save();
@@ -31,7 +33,7 @@ function drawFish(ctx) {
             dropAlpha = 1;
         }
         let fs = config.fishSize * this.sizeMul;
-        ctx.globalAlpha = (0.62 + this.depth * 0.38) * dropAlpha;   // 远的淡一点 = 水深
+        ctx.globalAlpha = (0.62 + this.depth * 0.38) * dropAlpha;   // Fainter when far away = water depth
 
         let segs = this.segments;
         if (this.waveEnv > 0) {
@@ -40,7 +42,8 @@ function drawFish(ctx) {
             for (let i = 0; i < this.numSegments; i++) {
                 segs[i] = { x: this.segments[i].x, y: this.segments[i].y };
             }
-            // 法线先按【真实脊椎】统一算好,再施加位移(边改边算会污染后面几节的方向)
+            // Compute normals from the **real spine** first, then displace (computing
+            // while displacing would pollute the direction of later segments).
             const wnx = [], wny = [];
             for (let i = 1; i < this.numSegments; i++) {
                 const dx = this.segments[i].x - this.segments[i - 1].x;
@@ -56,16 +59,18 @@ function drawFish(ctx) {
                 segs[i].y += wny[i] * off;
             }
         }
-        // --- 按弧长采样脊柱:得到任意位置的点与切向/法向 ---
+        // --- Sample the spine by arc length: gives a point plus tangent/normal at any position ---
         let cum = [0], total = 0;
         for (let i = 1; i < segs.length; i++) {
             total += Math.hypot(segs[i].x - segs[i - 1].x, segs[i].y - segs[i - 1].y);
             cum.push(total);
         }
         if (total < 2) total = 2;
-        const BODY_SPAN = 0.78 * (this.shape ? this.shape.bodyLen : 1);   // 身体占脊柱的比例
-        // 脊柱只由真实头部轨迹决定。尾鳍在下方独立摆动；若这里再给整根脊柱
-        // 叠正弦侧移，转弯时会和节段历史相加，看起来像身体绕头卷成 C。
+        const BODY_SPAN = 0.78 * (this.shape ? this.shape.bodyLen : 1);   // Share of the spine used by the body
+        // The spine is determined only by the real head trail. The tail fin oscillates
+        // separately below; adding another sine lateral shift to the whole spine here
+        // would combine with segment history during turns and make the body curl into
+        // a C around the head.
         function at(u) {
             let d = u * total, i = 1;
             while (i < cum.length - 1 && cum[i] < d) i++;
@@ -87,27 +92,28 @@ function drawFish(ctx) {
 
         let maxHalf = total * 0.78 * 0.168 * (this.shape ? this.shape.bodyH : 1);
 
-        // --- 体轮廓 ---
-        // 吻端必须**单独用一段半椭圆弧封口**。
-        // 之前的做法是让左右两条边交于脊柱上的同一点(因为 W(0)=0),
-        // 那个点永远是个尖顶 —— 轮廓表再圆也救不了。头要圆,就得有"前脸"。
+        // --- Body outline ---
+        // The snout must be **closed with its own half-ellipse arc**.
+        // The previous approach let both sides meet at the same spine point (because
+        // W(0)=0), which is always a sharp tip — no profile table can fix that. A
+        // round head needs a "face".
         let N = 32, pts = [];
-        const FRONT = 0.045;                  // 从吻端往后这个位置开始取体侧
+        const FRONT = 0.045;                  // Body sides start this far back from the snout
         let nose = at(FRONT * BODY_SPAN);
         let noseW = W(FRONT) * maxHalf;
-        let capDepth = noseW * 0.95;          // 封口往前伸多少(≈ 半圆)
+        let capDepth = noseW * 0.95;          // How far the cap extends forward (≈ a semicircle)
 
-        for (let i = 0; i <= N; i++) {        // 左侧:吻 → 尾
+        for (let i = 0; i <= N; i++) {        // Left side: snout → tail
             let bw = FRONT + (1 - FRONT) * (i / N);
             let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
             pts.push([p.x + p.nx * w, p.y + p.ny * w]);
         }
-        for (let i = N; i >= 0; i--) {        // 右侧:尾 → 吻
+        for (let i = N; i >= 0; i--) {        // Right side: tail → snout
             let bw = FRONT + (1 - FRONT) * (i / N);
             let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
             pts.push([p.x - p.nx * w, p.y - p.ny * w]);
         }
-        for (let j = 1; j <= 5; j++) {        // 吻端半椭圆:右前 → 正前 → 左前
+        for (let j = 1; j <= 5; j++) {        // Snout half-ellipse: right-front → straight-front → left-front
             let a = -Math.PI / 2 + Math.PI * (j / 6);
             let lat = Math.sin(a) * noseW;
             let fwd = Math.cos(a) * capDepth;
@@ -119,14 +125,17 @@ function drawFish(ctx) {
             traceClosedSmooth(ctx, pts);
         }
 
-        // --- 塘底投影 ---
-        // ★ 不要用体轮廓来做影子。硬边的"体形剪影"会被看成"鱼下面还压着一条鱼"
-        //   —— 这一版之前就是这么错的。
-        //   正确的做法是沿脊柱画一条【加粗圆头暗带】,叠三层递宽递淡冒充模糊;
-        //   形状是模糊的一条,而不是另一条鱼。
-        //   另外:沿全局光向的反方向偏移(光从左上来 → 影子往右下),越深的鱼影子越远越大越虚。
+        // --- Pond-floor shadow ---
+        // NOTE: do not use the body outline as the shadow. A hard body-shaped
+        // silhouette reads as "another fish lying underneath this one", which is
+        // exactly the bug in the previous version. The right way is a **thick,
+        // round-capped dark band along the spine**, stacked three times with
+        // increasing width and decreasing opacity to fake a blur; the shape is a
+        // blurred streak, not another fish. It is also offset opposite the global
+        // light direction (light from top-left → shadow to bottom-right), and deeper
+        // fish cast farther, larger, softer shadows.
 
-        let deep = 1 - this.depth;                       // 0=近水面, 1=贴底
+        let deep = 1 - this.depth;                       // 0 = near the surface, 1 = on the bottom
         let off = maxHalf * (0.75 + (1 - deep) * 1.35);
         let shX = -lx() * off, shY = -ly() * off;
         let shBase = 0.24 * (0.78 + 0.22 * this.depth);
@@ -135,7 +144,8 @@ function drawFish(ctx) {
         ctx.translate(shX, shY);
         ctx.lineJoin = 'round';
         {
-            // 沿身体弧长取剖面:逐点的左右偏移 = 该处身体的半宽
+            // Sample the profile along the body's arc length: the left/right offset at
+            // each point is the body's half-width there.
             const NSH = 11;
             const PX = [], PY = [], PNX = [], PNY = [], PW = [];
 
@@ -147,7 +157,8 @@ function drawFish(ctx) {
             }
             const noseS = at(FRONT * BODY_SPAN);
             const noseW0 = W(FRONT) * maxHalf;
-            // 三层:外圈是"半影"、内圈是"本影"。pad 越靠水面越大(越散)
+            // Three layers: outer is the penumbra, inner is the umbra. pad grows nearer
+            // the surface (more diffuse).
             const PADS = [0.8, 4.2, 7.6];
             const AMPS = [0.90, 0.56, 0.28];
             for (let s2 = 0; s2 < 3; s2++) {
@@ -166,7 +177,7 @@ function drawFish(ctx) {
                 const nw = noseW0 + pad;
                 const cd = nw * 0.95;
                 for (let j = 1; j <= 5; j++) {
-                    const a2 = Math.PI / 2 - Math.PI * (j / 6);   // 从 +n 侧扫到 -n 侧
+                    const a2 = Math.PI / 2 - Math.PI * (j / 6);   // Sweep from the +n side to the -n side
                     ctx.lineTo(noseS.x + noseS.nx * Math.sin(a2) * nw - noseS.tx * Math.cos(a2) * cd,
                                noseS.y + noseS.ny * Math.sin(a2) * nw - noseS.ty * Math.cos(a2) * cd);
                 }
@@ -174,10 +185,10 @@ function drawFish(ctx) {
                 ctx.fillStyle = THEME.fish.shadow + (shBase * AMPS[s2]).toFixed(3) + ')';
                 ctx.fill();
             }
-            // 尾鳍:半透明薄膜,影子很淡。形状从尾柄的细端张开成一个小扇形,
-            // 而不是一根等宽的棍子伸出去。
+            // Tail fin: a translucent membrane, shadow very faint. The shape opens from
+            // the narrow peduncle into a small fan instead of being an equal-width stick.
             const tp2 = at(BODY_SPAN);
-            const pedW = W(1.0) * maxHalf;   // 尾柄半宽,尾叶从它张开
+            const pedW = W(1.0) * maxHalf;   // Peduncle half-width; the fin lobes open from it
             ctx.beginPath();
             ctx.moveTo(tp2.x - tp2.nx * pedW, tp2.y - tp2.ny * pedW);
             ctx.lineTo(tp2.x + tp2.tx * maxHalf * 1.35 - tp2.nx * pedW * 1.5,
@@ -190,34 +201,37 @@ function drawFish(ctx) {
         }
         ctx.restore();
 
-        // --- 体色:沿全局光照方向做线性渐变。
-        // 之前是平涂 + 一圈很宽的灰描边,结果整条鱼是一坨灰、没有体积。
+        // --- Body colour: a linear gradient along the global light direction.
+        // It used to be flat fill plus a very wide grey outline, so the whole fish
+        // was a grey blob with no volume.
         let lit = at(0.44 * BODY_SPAN);
         let gw = maxHalf * 1.15;
-        // 深度吸收:水先吃掉红光,所以**颜色本身要变**。
-        // 在鱼上面蒙一层青是"雾",把颜色压向水色才是"吸收" —— 两者观感完全不同。
+        // Depth absorption: water absorbs red first, so **the colour itself must
+        // change**. Tinting cyan over the fish is "fog"; pushing the colour toward
+        // the water colour is "absorption" — they look completely different.
         let ab = mixHex(this.color, WATER_TINT, (1 - this.depth) * 0.52);
-        let con = 0.45 + 0.55 * this.depth;      // 越深,明暗对比越弱(距离雾)
+        let con = 0.45 + 0.55 * this.depth;      // Deeper = weaker light/dark contrast (distance haze)
         let bodyGrad = ctx.createLinearGradient(
             lit.x + lx() * gw, lit.y + ly() * gw,
             lit.x - lx() * gw, lit.y - ly() * gw);
-        bodyGrad.addColorStop(0.00, shadeColor(ab, 0.34 * con));     // 迎光面
+        bodyGrad.addColorStop(0.00, shadeColor(ab, 0.34 * con));     // Lit side
         bodyGrad.addColorStop(0.40, ab);
         bodyGrad.addColorStop(0.78, shadeColor(ab, -0.14 * con));
-        bodyGrad.addColorStop(1.00, shadeColor(ab, -0.30 * con));    // 背光面
+        bodyGrad.addColorStop(1.00, shadeColor(ab, -0.30 * con));    // Shadow side
         bodyPath();
         if (this.skinReady && this.skin && this.skin.naturalWidth) {
 
             ctx.save();
-            ctx.clip();                       // bodyPath() 刚 beginPath,直接裁在体轮廓里
+            ctx.clip();                       // bodyPath() just called beginPath, so clip to the body outline
 
             const keepA = ctx.globalAlpha;
             ctx.globalAlpha = 1;
-            // 整个剪影先铺一层鼻尖色打底(切片边缘的抗锯齿缝才不会透出背景色)
+            // Lay the nose colour under the whole silhouette first (so antialiased
+            // seams between texture slices do not show the background).
             bodyPath();
             ctx.fillStyle = this.noseColor || '#ffffff';
             ctx.fill();
-            // 吻端封口 + 身体,都用纹理(见 drawSkinOnBody 里的注释)
+            // Snout cap and body both use the texture (see the notes in drawSkinOnBody)
             drawSkinOnBody(ctx, at, BODY_SPAN, W, maxHalf, this.skin, nose, noseW, capDepth);
             ctx.globalAlpha = keepA;
             ctx.restore();
@@ -232,9 +246,10 @@ function drawFish(ctx) {
             bodyPath();
             ctx.fillStyle = lg;
             ctx.fill();
-            // 深水吸收:自定义鱼也要跟着水色走,否则一池鱼里它像贴上去的
+            // Deep-water absorption: custom fish must follow the water colour too,
+            // otherwise it looks pasted into the pond.
             bodyPath();
-            ctx.globalAlpha = (1 - this.depth) * 0.34;   // 补上"体色不再用 alpha 淡出"的那部分
+            ctx.globalAlpha = (1 - this.depth) * 0.34;   // Makes up for no longer fading body colour with alpha
             ctx.fillStyle = WATER_TINT;
             ctx.fill();
             ctx.globalAlpha = 1;
@@ -243,19 +258,20 @@ function drawFish(ctx) {
             ctx.fill();
         }
 
-        // --- 体内所有明暗和斑纹都裁在轮廓里 ---
+        // --- All shading and patterns inside the body are clipped to the outline ---
         ctx.save();
         bodyPath();
         ctx.clip();
 
-        // 轮廓只留很细的一圈。原来 lineWidth = maxHalf*1.10,把鱼糊成灰饼
+        // Keep only a thin outline. lineWidth = maxHalf*1.10 used to smear the fish into a grey pancake
         bodyPath();
         ctx.strokeStyle = THEME.fish.outline;
         ctx.lineWidth = maxHalf * 0.22;
         ctx.stroke();
 
-        // 斑纹:使用不规则的背部斑块，而非沿脊柱刷出的粗色条。
-        // 红白锦鲤的红斑需留出白色肩部和尾柄，才会显得轻盈、真实。
+        // Patterns: irregular dorsal patches, not thick colour bars brushed along the
+        // spine. On a Kohaku the red patches need white shoulders and a white
+        // peduncle to look light and real.
         for (let k = 0; k < this.spotRanges.length; k++) {
             let rg = this.spotRanges[k];
             let u0 = rg[0], u1 = rg[1], mid = (u0 + u1) * 0.5;
@@ -264,24 +280,26 @@ function drawFish(ctx) {
                 let u = u0 + (u1 - u0) * (i / steps);
                 let p = at(u), local = W(u / BODY_SPAN) * maxHalf;
                 let taper = 0.50 + 0.50 * Math.sin(Math.PI * i / steps);
-                // 原来是 i*2.7:12 个采样点里振荡 5 次 → 斑块边缘是齿轮
+                // Used to be i*2.7: five oscillations over 12 samples → the patch edge was a gear
                 let wobble = 0.90 + 0.10 * Math.sin(i * 0.85 + k * 1.9);
-                // 斑块要窄(留出白肩和白尾柄),而且不居中于脊线,才不像贴了块红方块
+                // The patch must be narrow (leaving white shoulders and peduncle) and
+                // not centred on the spine, otherwise it looks like a red rectangle.
                 let half = local * Math.min(0.72, rg[3] || 0.5) * taper * wobble;
-                let off = Math.sin(i * 0.34 + k * 2.4) * local * 0.13;   // 一个周期,才是单个斑块;两个周期会变成蝴蝶结
+                let off = Math.sin(i * 0.34 + k * 2.4) * local * 0.13;   // One period makes a single patch; two make a bow tie
                 let a1 = Math.max(-local * 0.94, Math.min(local * 0.94, off + half));
                 let a2 = Math.max(-local * 0.94, Math.min(local * 0.94, off - half));
                 left.push([p.x + p.nx * a1, p.y + p.ny * a1]);
                 right.push([p.x + p.nx * a2, p.y + p.ny * a2]);
             }
-            // 左右两侧都要平滑。原来右半边是一串 lineTo,红斑右边就是一条折线 = 几何感
+            // Both sides must be smooth. The right half used to be a series of lineTo
+            // calls, leaving a polyline on the red patch = geometric look.
             let spotPts = left.concat(right.slice().reverse());
             ctx.beginPath();
             traceSmooth(ctx, spotPts);
             ctx.closePath();
             ctx.fillStyle = rg[2];
             ctx.fill();
-            // 斑块上仅留一条极淡的水彩提亮，不画生硬描边。
+            // Only a very faint watercolour highlight on the patch, no hard outline.
             let mp = at(mid);
             ctx.beginPath();
             ctx.arc(mp.x - mp.nx * maxHalf * 0.16, mp.y - mp.ny * maxHalf * 0.16, maxHalf * 0.23, 0, Math.PI * 2);
@@ -289,25 +307,30 @@ function drawFish(ctx) {
             ctx.fill();
         }
 
-        // --- 鳞片(網目/松葉) ---
-        // ★ 形态重写过。原来是【13 道横穿身体的弧 + 每侧 4 条纵线】—— 两组线正交
-        //   就是一张【渔网】,用户一眼看出"不像鳞"。真锦鲤的鳞是【一列列错开的鳞片】:
-        //   横向看得出"列",纵向只有鳞片彼此错开的短边,没有贯穿全身的长线。
-        // ★ 鳞片还必须【跟着光走】:迎光那一侧的鳞缘提亮、背光侧压暗。
-        //   原来一律白 + 一律深,所以像印上去的纹理,没有立体感。
-        // ★ 头、腹、尾要淡出 —— 真鱼这几个部位是光的(腹部尤其)。
+        // --- Scales (ajime / matsuba) ---
+        // NOTE: the shape was rewritten. It used to be **13 arcs crossing the body plus
+        // 4 longitudinal lines per side** — two orthogonal sets of lines is a **fishing
+        // net**, which users immediately read as "not scales". Real koi scales are
+        // **rows of offset scales**: columns are visible across the body, while
+        // lengthwise there are only short edges where scales offset each other, never a
+        // long line running the whole body.
+        // NOTE: scales must also **follow the light**: scale edges brighten on the lit
+        // side and darken on the shadow side. Uniform white plus uniform dark made it
+        // look printed on.
+        // NOTE: head, belly and tail must fade — those areas are bright on a real fish
+        // (especially the belly).
 
         const SCALE_MIN_HALF = 14;
         if (FISH_SCALES && this.net > 0.012 && maxHalf >= SCALE_MIN_HALF) {
             const ROWS = 13;
-            const rowGap = (BODY_SPAN / (ROWS + 1)) * total;       // 列间距(px)
+            const rowGap = (BODY_SPAN / (ROWS + 1)) * total;       // Column spacing (px)
             ctx.lineWidth = Math.max(0.4, maxHalf * 0.030);
             for (let ci = 1; ci <= ROWS; ci++) {
                 const fr = ci / (ROWS + 1);
                 const p = at(fr * BODY_SPAN), wv = W(fr) * maxHalf;
                 if (wv < 1.5) continue;
-                const m = Math.max(3, Math.round(wv / (maxHalf * 0.24)));   // 这一列几片
-                const stagger = (ci % 2) ? 0.5 : 0;                          // 列间错开半片
+                const m = Math.max(3, Math.round(wv / (maxHalf * 0.24)));   // Scales in this column
+                const stagger = (ci % 2) ? 0.5 : 0;                          // Offset alternate columns by half a scale
                 const headTail = Math.min(1, Math.min(ci, ROWS + 1 - ci) / 2.5);
                 for (let sgn = -1; sgn <= 1; sgn += 2) {
                     for (let j = 0; j < m; j++) {
@@ -335,7 +358,7 @@ function drawFish(ctx) {
             }
         }
 
-        // --- 金属光泽:黄金/孔雀这类"亮皮" ---
+        // --- Metallic sheen: "bright skin" varieties such as Ogon/Kujaku ---
         if (this.sheen > 0.012) {
             ctx.beginPath();
             for (let i2 = 0; i2 <= 22; i2++) {
@@ -344,7 +367,8 @@ function drawFish(ctx) {
                 let px = p.x + p.nx * wv * 0.30, py = p.y + p.ny * wv * 0.30;
                 if (i2 === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
             }
-            // 光泽必须两端渐隐、中间一点高光。用等宽实心描边会变成一条"白腰带"
+            // Sheen must fade at both ends with one highlight in the middle. A
+            // solid equal-width stroke becomes a "white belt".
             let s0 = at(0.06 * BODY_SPAN), s1 = at(0.94 * BODY_SPAN);
             let sg = ctx.createLinearGradient(s0.x, s0.y, s1.x, s1.y);
             sg.addColorStop(0.00, THEME.fish.sheen + '0)');
@@ -357,7 +381,7 @@ function drawFish(ctx) {
             ctx.stroke();
         }
 
-        // --- 腹侧红边:浅黄的标志(蓝灰背 + 红腹缘) ---
+        // --- Red belly edge: the Asagi signature (blue-grey back + red belly rim) ---
         if (this.edge) {
             ctx.beginPath();
             for (let i2 = 0; i2 <= 20; i2++) {
@@ -374,7 +398,7 @@ function drawFish(ctx) {
             ctx.globalAlpha = 1;
         }
 
-        // --- 红唇(Kuchibeni):红白的常见特征,一小块就够 ---
+        // --- Red lips (Kuchibeni): a common Kohaku feature; a small patch is enough ---
         if (this.kuchi) {
             let kp = at(FRONT * 0.75);
             let kw = W(FRONT) * maxHalf;
@@ -386,16 +410,18 @@ function drawFish(ctx) {
         }
         ctx.restore();
 
-        // --- 胸鳍:两片半透明薄膜,随游动轻摆 ---
+        // --- Pectoral fins: two translucent membranes, gently fanning with the swim cycle ---
         const P0 = KOI_SHAPE.PECTORAL;
         let pf = at(P0.bw * BODY_SPAN);
         let pfW = W(P0.bw) * maxHalf;
         for (let sgn = -1; sgn <= 1; sgn += 2) {
-            // 起点落进腹侧体表以内一点。悬在体外的话,鳍看起来就不是长在身上的
+            // Start slightly inside the body surface. A fin rooted outside the body
+            // does not look attached.
             let bx = pf.x + pf.nx * pfW * P0.lat * sgn;
             let by = pf.y + pf.ny * pfW * P0.lat * sgn;
-            // 方向:(+tx,+ty) 才是朝尾。原来写 -tx/-ty = 朝头,
-            // 两片鳍向前盖在身体上成了一层灰膜 —— 这就是"鳍没连到鱼腹"的根因。
+            // Direction: (+tx,+ty) points toward the tail. The old code used -tx/-ty,
+            // i.e. toward the head, so both fins covered the body forward as a grey
+            // film — that was the root cause of "fins not attached to the belly".
             const P = KOI_SHAPE.PECTORAL;
             let ang = Math.atan2(pf.ty, pf.tx) + sgn * P.spread
                     + Math.sin(this.swimCycle * P.flapFreq) * P.flapAmp;
@@ -412,13 +438,16 @@ function drawFish(ctx) {
             ctx.restore();
         }
 
-        // --- 尾鳍:两片弧形尾叶 + 内凹叉口，不使用三角尖尾 ---
+        // --- Tail fin: two curved lobes with a concave fork, not a triangular point ---
         let tp = at(BODY_SPAN);
-        // 尾鳍根部不能再是一个点。
-        // 身体的尾柄末端有 W(1.0)=0.34 的半宽,而尾鳍原来 moveTo(0,0) 从【一个点】
-        // 长出来 —— 点和截面接不上,才会看着断开。之前的办法是用体色补一根圆头短棒去遮,
-        // 那根棒伸出身体末端 0.45*maxHalf,就成了"多出来的一节身体"。
-        // 正解:根部宽度直接对齐尾柄宽度,两段天然接上,不需要任何补丁。
+        // The tail fin root can no longer be a single point.
+        // The peduncle ends with half-width W(1.0)=0.34, while the tail fin used to
+        // moveTo(0,0) and grow from **one point** — the point could not meet the
+        // cross-section, which made it look detached. The old workaround was a
+        // body-coloured round-capped stub to cover it, and that stub stuck out
+        // 0.45*maxHalf past the body, becoming "an extra body segment".
+        // The fix: the root width matches the peduncle width exactly, so the two
+        // parts join naturally with no patch.
         let pedW = W(1.0) * maxHalf;
 
         let tAng = Math.atan2(tp.ty, tp.tx)
@@ -427,7 +456,8 @@ function drawFish(ctx) {
         ctx.save();
         ctx.translate(tp.x, tp.y);
         ctx.rotate(tAng);
-        // 形状规则在 koishape.js —— 编辑器要画同一条鱼,不能有两份控制点
+        // Shape rules live in koishape.js — the editor draws the same fish, so there
+        // cannot be two sets of control points.
         KOI_SHAPE.tailFinPath(ctx, tl, pedW);
         ctx.fillStyle = hexRgba(varyHexColor(this.color, 0.58), 0.50);
         ctx.fill();
@@ -447,7 +477,7 @@ function drawFish(ctx) {
         }
         ctx.restore();
 
-        // --- 眼:头两侧一对深色小点带高光 ---
+        // --- Eyes: a pair of small dark dots with a highlight on each side of the head ---
         const E = KOI_SHAPE.EYE;
         let ep = at(E.bw * BODY_SPAN);
         let ew = W(E.bw) * maxHalf;
@@ -465,16 +495,17 @@ function drawFish(ctx) {
             ctx.fill();
         }
 
-        // --- 深度吸收 ---
-        // 水先把红光吃掉,深水里的鱼整体偏青。只降 globalAlpha 是不够的 ——
-        // 那看起来像"幽灵",而偏青才像"在水里"。
+        // --- Depth absorption ---
+        // Water absorbs red first, so fish in deeper water read as bluish-green.
+        // Lowering globalAlpha alone is not enough — that looks like a ghost, while
+        // a blue-green shift looks like being underwater.
         bodyPath();
         ctx.globalAlpha = (1 - this.depth) * 0.10;
         ctx.fillStyle = WATER_TINT;
         ctx.fill();
 
         ctx.globalAlpha = 1;
-        if (this.drop) ctx.restore();          // 收掉投放用的那层缩放
+        if (this.drop) ctx.restore();          // Undo the scale used for the release animation
     }
 
 return { drawFish };

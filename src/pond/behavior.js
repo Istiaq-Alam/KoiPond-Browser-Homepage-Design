@@ -3,7 +3,7 @@ import { distanceSq } from '../shared/math.js';
 export function createBehavior({ config, viewport, time, kois, foods, mouse, spawnRipple, schoolSystem }) {
 const { schools, trailPoint, QUEUE_LEN, SOLO_RATIO, SCHOOL_COUNT, SCHOOL_PERCEIVE_K, SCHOOL_PERCEIVE_MIN, SEP_W, ALIGN_W, COH_W, MAX_STEER } = schoolSystem;
 const FOOD_DETECT_RADIUS_SQ = 230400;
-const EAT_RADIUS = 20;          // 吃到半径(px)。原来只写了平方值,身体判定要用原值
+const EAT_RADIUS = 20;          // Eat radius (px). Only the squared value used to be here; body tests need the raw value too.
 const EAT_RADIUS_SQ = 400;
 const FEAR_RADIUS_SQ = 40000;
 function computeFlockInfluence() {
@@ -51,14 +51,14 @@ function computeFlockInfluence() {
         }
         if (neighborCount > 0) {
             const alignLength = Math.hypot(alignX, alignY);
-            if (alignLength > 0.001) {                 // 对齐:跟上同群的平均朝向
+            if (alignLength > 0.001) {                 // Alignment: follow the average heading of the school
                 forceX += alignX / alignLength * ALIGN_W;
                 forceY += alignY / alignLength * ALIGN_W;
             }
             const cohesionX = centerX / neighborCount - this.x;
             const cohesionY = centerY / neighborCount - this.y;
             const cohesionLength = Math.hypot(cohesionX, cohesionY);
-            if (cohesionLength > 0.001) {              // 聚合:朝同群邻居的质心靠
+            if (cohesionLength > 0.001) {              // Cohesion: steer toward the centroid of nearby schoolmates
                 forceX += cohesionX / cohesionLength * COH_W;
                 forceY += cohesionY / cohesionLength * COH_W;
             }
@@ -81,9 +81,10 @@ function computeFlockInfluence() {
 
 function bodyTouchesFood(f) {
         const S = this.segments;
-        // 判定半径 = 身体半宽 + 一点嘴的够得着范围。
-        // 不能用 EAT_RADIUS + collR(=28px):那样食物在鼻前 25px 就"算碰到身体"了,
-        // 看起来是饲料凭空消失,而不是鱼游过去吃掉的。
+        // Test radius = body half-width plus a little reach for the mouth.
+        // Using EAT_RADIUS + collR (= 28px) instead made food "touch the body" at
+        // 25px in front of the nose, which looked like pellets vanishing rather
+        // than the fish swimming over to eat them.
         const rr = this.collR + 11;
         const n = Math.min(10, S.length);
         for (let i = 0; i < n; i++) {
@@ -102,15 +103,15 @@ function update(dt) {
         if (this.drop) {
             this.drop.t += dt;
             const p = this.drop.t / this.drop.dur;
-            this.speed = 0;                                  // 下落中不游
+            this.speed = 0;                                  // No swimming while dropping in
             if (!this.drop.splashed && p >= 0.55) {
                 this.drop.splashed = true;
                 const c = this.segments[0];
                 const rs = config.rippleStrength;
-                // 三圈同心、扩散速度不同:一圈是"点了一下",三圈才像"扑通"
-                spawnRipple(c.x, c.y, 3.2 * rs);   // 一道大涟漪(不再叠三圈)
+                // A single large ripple (no longer three stacked rings)
+                spawnRipple(c.x, c.y, 3.2 * rs);
             }
-            if (p >= 1) { this.drop = null; this.speed = 2.4; }   // 入水后窜一下,别原地飘
+            if (p >= 1) { this.drop = null; this.speed = 2.4; }   // Dart forward after entry instead of hovering in place
         }
         if (this.fedTimer > 0) this.fedTimer -= dtMult;
 
@@ -128,14 +129,15 @@ function update(dt) {
 
         let effectiveBaseSpeed = this.baseSpeed * config.fishSpeed;
         const bodyLength = (this.numSegments - 1) * this.segmentSpacing * config.fishSize * this.sizeMul;
-        // 锦鲤平时至少以约 2.5 个身长的半径转弯；速度高时才允许收紧弧线。
+        // A koi normally turns on a radius of about 2.5 body lengths; only at
+        // higher speed is it allowed to tighten the arc.
         const minimumTurnRadius = bodyLength * this.type.turnRadius;
         const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
         const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
         let desiredTurnRate = 0;
         let desiredSpeed = effectiveBaseSpeed;
         let behavior = 'cruise';
-        let wantHeading = null;   // 本行为想去哪个方向(原地掉头要用)
+        let wantHeading = null;   // Direction this behaviour wants to go (needed for turning in place)
         const flock = this.computeFlockInfluence();
 
         const fx = Math.cos(this.heading), fy = Math.sin(this.heading);
@@ -143,7 +145,7 @@ function update(dt) {
         const probeDistance = Math.max(minimumTurnRadius * 1.15, this.speed * 60 * 0.9);
         let inwardX = 0, inwardY = 0, threat = 0;
         const consider = (room, comp, ix, iy) => {
-            if (comp <= 0.02) return;                  // 背离这面墙 → 不会撞,不产生威胁
+            if (comp <= 0.02) return;                  // Moving away from this wall → no collision, no threat
             const t = (room - safeMargin) / (comp * probeDistance);
             if (t < 1) {
                 const w = 1 - Math.max(0, t);
@@ -173,7 +175,7 @@ function update(dt) {
             const fd = Math.sqrt(minDistSq);
 
             const near = clamp((fd - 14) / 110, 0.34, 1);
-            desiredSpeed = effectiveBaseSpeed * 2.20 * near;   // 追饵冲刺(原 1.70)
+            desiredSpeed = effectiveBaseSpeed * 2.20 * near;   // Sprint for food (was 1.70)
 
             if (minDistSq < EAT_RADIUS_SQ || this.bodyTouchesFood(target)) {
                 foods.splice(foods.indexOf(target), 1);
@@ -186,7 +188,7 @@ function update(dt) {
             let fleeHeading = Math.atan2(this.y - mouse.y, this.x - mouse.x);
             wantHeading = fleeHeading;
             desiredTurnRate = clamp(wrapAngle(fleeHeading - this.heading) * 2.7, -1.35, 1.35);
-            desiredSpeed = effectiveBaseSpeed * 2.80;   // 受惊逃窜(原 2.15)
+            desiredSpeed = effectiveBaseSpeed * 2.80;   // Startled dash (was 2.15)
         } else if (this.schoolId >= 0 && schools[this.schoolId]) {
 
             behavior = 'school';
@@ -203,7 +205,7 @@ function update(dt) {
             const fwd = s.curSpeed || s.speed;
             let tx = this.x, ty = this.y;
             if (tp) {
-                const pnx = -tp.ty, pny = tp.tx;          // 路径法线 = 队伍的横向厚度
+                const pnx = -tp.ty, pny = tp.tx;          // Path normal = the school's lateral thickness
                 const side = this.schoolSide
                            + Math.cos(time.elapsed * 0.29 + this.slotPhase) * 10;
                 tx = tp.x + pnx * side;
@@ -226,7 +228,8 @@ function update(dt) {
                 desiredSpeed = Math.min(dvLen, fwd * catchUp);
             }
         } else {
-            // 有记忆的巡游偏向：短时间内保持同侧的微弯，之后才柔和地换侧。
+            // Cruise bias with memory: hold a slight bend to one side for a while,
+            // then ease over to the other side.
             this.turnBiasTimer -= dt;
             if (this.turnBiasTimer <= 0) {
                 this.turnBiasTarget = (Math.random() - 0.5) * 0.26;
@@ -238,15 +241,18 @@ function update(dt) {
 
             this.burstPhase += dt * this.burstRate;
             desiredSpeed = effectiveBaseSpeed * (0.78 + 0.34 * (0.5 + 0.5 * Math.sin(this.burstPhase)));
-            // 走到这里的一定是独游的鱼(schoolId = -1):群员都在上面的 school 分支里。
+            // Anything reaching here is a solo fish (schoolId = -1); school members are all in the branch above.
         }
 
-        this.lastBehavior = behavior;   // 诊断用:可以随时在控制台/--eval 里查每条鱼走的分支
-        // 行为优先级仍由上面的分支决定；群体力只做局部修正。
-        // 追食时保留 60% 分离，既能围食也不会让鱼身体互相穿过。
+        this.lastBehavior = behavior;   // Diagnostics: inspect each fish's branch from the console/--eval at any time
+        // Behaviour priority is still decided by the branches above; flock forces
+        // only make local corrections.
+        // Keep 60% separation while chasing food: they can crowd a pellet without
+        // their bodies passing through each other.
         if (behavior !== 'edge') {
             if (behavior === 'school') {
-                // 群员只吃分离:方向和对齐由编队目标点负责,见 computeFlockInfluence 的注释
+                // School members only take separation: direction and alignment come
+                // from the formation target point (see computeFlockInfluence).
                 desiredTurnRate += flock.sepTurn * 0.30;
             } else {
                 const flockWeight = behavior === 'food' ? 0.60 : behavior === 'flee' ? 0.45 : 1.0;
@@ -267,42 +273,46 @@ function update(dt) {
             desiredTurnRate = clamp(wrapAngle(wantHeading - this.heading) * 2.6, -2.6, 2.6);
             desiredSpeed = Math.min(desiredSpeed, effectiveBaseSpeed * 0.36);
         }
-        this.lastPivot = pivot;      // 诊断用:可随时查哪些鱼正在原地掉头
+        this.lastPivot = pivot;      // Diagnostics: see which fish are turning in place at any time
 
-        // 转向率和速度都有惯性；这里不再直接覆盖 vx/vy。
+        // Turn rate and speed both have inertia; vx/vy are no longer overwritten directly here.
         const speedPerSecond = Math.max(this.speed, effectiveBaseSpeed * 0.42) * 60;
 
-        // ★ 判断条件用 schoolId,不能用 behavior —— 'school' 行为分支已经删掉了,
-        //   继续按 behavior 判断的话群员会拿回 2.5 身长的转弯半径,又跟不住领头鱼。
+        // NOTE: test on schoolId, not on behavior — the 'school' behavior branch was
+        // removed, so testing behavior would give school members back the 2.5-body
+        // turn radius and they could no longer follow the leader.
 
         let turnRadius = minimumTurnRadius;
-        if (pivot) turnRadius = minimumTurnRadius * 0.05;          // 原地掉头:半径压到最小
+        if (pivot) turnRadius = minimumTurnRadius * 0.05;          // Turning in place: shrink the radius as far as possible
         else if (behavior === 'food') turnRadius = minimumTurnRadius * 0.26;
         else if (this.schoolId >= 0) turnRadius = minimumTurnRadius * 0.32;
 
         const fastAct = (behavior === 'food' || behavior === 'flee');
         const maxTurnRate = Math.min(pivot ? 2.6 : (fastAct ? 1.6 : 1.15),
                                      speedPerSecond / turnRadius);
-        const turnAcceleration = pivot ? 7.0 : 2.6;                // 掉头时转向要起得来
+        const turnAcceleration = pivot ? 7.0 : 2.6;                // A turn-around needs enough turn acceleration
         desiredTurnRate = clamp(desiredTurnRate, -maxTurnRate, maxTurnRate);
         this.turnRate += clamp(desiredTurnRate - this.turnRate, -turnAcceleration * dt, turnAcceleration * dt);
         this.turnRate = clamp(this.turnRate, -maxTurnRate, maxTurnRate);
         this.heading = wrapAngle(this.heading + this.turnRate * dt);
 
         let speedResponse = desiredSpeed > this.speed ? 1.8 : 1.15;
-        // 掉头时减速要快:时间常数从 ~0.9 秒压到 ~0.29 秒,否则 0.8 秒的窗口里掉不下来
+        // Slow down fast when turning around: the time constant drops from ~0.9s to
+        // ~0.29s, otherwise the speed cannot come down inside the 0.8s window.
         if (pivot) speedResponse = 3.5;
 
         if (behavior === 'food' || behavior === 'flee') speedResponse = 4.5;
         this.speed += (desiredSpeed - this.speed) * Math.min(1, speedResponse * dt);
-        // 上限要容得下新的倍率(2.8),否则躲鼠标的速度会被夹在 2.2 倍,提不起来
+        // The cap must allow the new multipliers (2.8), otherwise fleeing from the
+        // cursor gets clamped at 2.2× and cannot speed up.
         let speedCap = effectiveBaseSpeed * 3.2;
         let speedFloor = effectiveBaseSpeed * 0.42;
         if (this.schoolId >= 0 && schools[this.schoolId]) {
 
-            // 循迹之后不需要大范围变速:上限收到 1.5 倍,避免"为了抢位置而冲刺"
+            // Following a trail does not need wide speed changes: cap at 1.5× so
+            // fish do not sprint just to grab a spot.
             const ls = schools[this.schoolId].speed;
-            speedCap = Math.max(speedCap, ls * 2.6);   // 群员仍只跟到领头鱼的 2.6 倍
+            speedCap = Math.max(speedCap, ls * 2.6);   // School members still only go up to 2.6× the leader
             speedFloor = Math.min(speedFloor, ls * 0.55);
         }
         this.speed = clamp(this.speed, speedFloor, speedCap);
@@ -310,9 +320,10 @@ function update(dt) {
         this.vy = Math.sin(this.heading) * this.speed;
         this.x += this.vx * dtMult;
         this.y += this.vy * dtMult;
-        // 这里不再加 flock.push —— 位置的消重叠统一由 resolveFishCollisions() 负责
+        // No flock.push here: overlap removal is handled entirely by resolveFishCollisions()
 
-        // 兜底而非日常边界策略：若浏览器卡顿导致跨出画布，立即反射朝外分量。
+        // Fallback, not the everyday boundary strategy: if a browser hitch pushes
+        // the fish off-canvas, immediately reflect the outward component.
         if (this.x < 0) { this.x = 0; this.heading = Math.atan2(Math.sin(this.heading), Math.abs(Math.cos(this.heading))); this.turnRate = 0; }
         if (this.x > viewport.width) { this.x = viewport.width; this.heading = Math.atan2(Math.sin(this.heading), -Math.abs(Math.cos(this.heading))); this.turnRate = 0; }
         if (this.y < 0) { this.y = 0; this.heading = Math.atan2(Math.abs(Math.sin(this.heading)), Math.cos(this.heading)); this.turnRate = 0; }
@@ -320,26 +331,31 @@ function update(dt) {
         this.vx = Math.cos(this.heading) * this.speed;
         this.vy = Math.sin(this.heading) * this.speed;
 
-        // 游速主要通过尾拍频率表现；尾幅不随速度夸张放大。
+        // Swim speed is mostly expressed through tail-beat frequency; tail
+        // amplitude is not exaggerated with speed.
         this.swimCycle += (1.45 + this.speed * 60 * 0.075) * dt;
         this.angle = this.heading;
 
         this.segments[0].x = this.x;
         this.segments[0].y = this.y;
 
-        let currentSpacing = this.segmentSpacing * config.fishSize * this.sizeMul;   // 少了 sizeMul 的话,大鱼只是变胖不变长
+        let currentSpacing = this.segmentSpacing * config.fishSize * this.sizeMul;   // Without sizeMul, big fish only get fatter, not longer
 
-        // 逐节跟随必须**限制每一节相对上一节的转角**。
-        // 原来只固定距离、方向完全由上一帧的旧位置决定 —— 头一急转,或者某一帧 dt 变大
-        // 让头跳得比节距还远,后面几节就会朝反方向落下去,鱼把自己对折(实测出现过 cos=-1)。
+        // Segment following must **limit each segment's turn relative to the previous
+        // segment**. It used to fix only distance, with direction taken from the
+        // previous frame's old positions — when the head turned sharply, or a frame's
+        // dt jumped so far that the head moved more than the segment spacing, the
+        // following segments landed on the opposite side and folded the fish in half
+        // (cos = -1 was actually observed).
 
-        const MAX_JOINT_TURN = 0.17;                   // 空间:相邻节最大夹角(几何量)
-        const MAX_JOINT_RATE = 3.5;                    // 时间:同一关节每秒最多转多少
+        const MAX_JOINT_TURN = 0.17;                   // Space: maximum angle between adjacent segments (geometric)
+        const MAX_JOINT_RATE = 3.5;                    // Time: maximum turn per second for one joint
         const maxJointTurn = MAX_JOINT_TURN;
         const maxJointStep = MAX_JOINT_RATE * dt;
-        // ★ 起始角持久化:让第一关节也受限(原来这里是 null,第一关节因此不受限)
+        // NOTE: persist the starting angle so the first joint is limited too (it used to be null here,
+        // which left the first joint unconstrained)
         let prevAngle = this.bodyAngle;
-        let firstJointAngle = null;   // ★ 要存【第一节】的角度,不是最后一节
+        let firstJointAngle = null;   // NOTE: store the angle of the **first** joint, not the last
         if (!this.jointAngles) this.jointAngles = [];
         for (let i = 1; i < this.numSegments; i++) {
             let prev = this.segments[i - 1];

@@ -8,8 +8,10 @@ pondBackground.onload = () => {
     // Rebuild the offscreen pond once the image is ready; fish state is retained.
     invalidate();
 };
-/* 用【无损 WebP】:逐像素等于 PNG(见 tools/to_webp.py 的校验输出),体积却只有 39%。
- * PNG 母版仍留在 assets/,但已不被引用 ⇒ 打包时不会带上(白名单按引用扫)。 */
+/* Use **lossless WebP**: pixel-for-pixel identical to PNG (see the verification
+ * output of tools/to_webp.py) at only 39% of the size. The PNG master stays in
+ * assets/ but is no longer referenced, so the packing whitelist (which follows
+ * references) does not include it. */
 pondBackground.src = 'assets/pond-background-v7.webp';
 function drawLilyPad(g, x, y, r, rot, pal) {
     g.save();
@@ -22,14 +24,14 @@ function drawLilyPad(g, x, y, r, rot, pal) {
             let a = (i / segs) * Math.PI * 2;
             let notch = Math.abs(((a + Math.PI) % (Math.PI * 2)) - Math.PI);
             let rr = r * scale;
-            if (notch < 0.44) rr *= 0.26 + 0.74 * (notch / 0.44);   // 荷叶标志性的 V 形缺口
-            rr *= 1 + 0.035 * Math.sin(a * 7 + rot * 3);            // 叶缘轻微起伏
+            if (notch < 0.44) rr *= 0.26 + 0.74 * (notch / 0.44);   // The lily pad's signature V-shaped notch
+            rr *= 1 + 0.035 * Math.sin(a * 7 + rot * 3);            // Slight ripple along the leaf edge
             let px = Math.cos(a) * rr + sx, py = Math.sin(a) * rr * 0.95 + sy;
             if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
         }
         g.closePath();
     }
-    padPath(1.02, r * 0.05, r * 0.08);                 // 很轻的水下投影，不做硬黑边
+    padPath(1.02, r * 0.05, r * 0.08);                 // Very soft underwater shadow, no hard black edge
     g.fillStyle = 'rgba(39,72,50,0.17)';
     g.fill();
     padPath(1, 0, 0);
@@ -119,12 +121,14 @@ function buildPond(w, h) {
         drawPondBackground(g, w, h);
         return c;
     }
-    // --- 水:由浅青玉到青绿的柔和水色，不用单一的绿灰底 ---
+    // --- Water: a soft gradient from pale jade to blue-green, not a flat grey-green base ---
     let water = g.createLinearGradient(0, 0, w * 0.4, h);
-    /* ★ 这几档原来是【亮绿】(亮度 148~191),而池塘照片的中位色只有 93 ——
-     *   后果:8.3MB 照片解码完成之前整屏是一块偏亮的绿,用户看到「先绿一下再变池塘」。
-     *   这层现在只在「照片还没就绪」的窗口里露面,所以直接对齐照片实测的分位色:
-     *   上 #267d6f / 中 #067679 / 深 #0c615f。 */
+    /* NOTE: these stops used to be **bright green** (brightness 148–191), while the
+     * pond photo's median colour is only 93 — the result was a screen of bright
+     * green until the 8.3MB photo finished decoding ("it goes green first, then
+     * turns into a pond"). This layer now appears only in the window before the
+     * photo is ready, so it is matched to the photo's measured quantile colours:
+     * top #267d6f / middle #067679 / deep #0c615f. */
     water.addColorStop(0.00, '#2a8073');
     water.addColorStop(0.35, '#1e7a6f');
     water.addColorStop(0.72, '#106b64');
@@ -132,7 +136,7 @@ function buildPond(w, h) {
     g.fillStyle = water;
     g.fillRect(0, 0, w, h);
 
-    // --- 深水区:低对比的色彩呼吸，留出干净的水面 ---
+    // --- Deep-water areas: low-contrast colour breathing, leaving clean water surface ---
     for (let i = 0; i < 5; i++) {
         let dx = R() * w, dy = R() * h, dr = 130 + R() * 260;
         let dg = g.createRadialGradient(dx, dy, 0, dx, dy, dr);
@@ -142,17 +146,17 @@ function buildPond(w, h) {
         g.fillStyle = dg;
         g.fillRect(dx - dr, dy - dr, dr * 2, dr * 2);
     }
-    // --- 浅滩 ---
+    // --- Shallows ---
     for (let i = 0; i < 5; i++) {
         let dx = R() * w, dy = R() * h, dr = 90 + R() * 180;
         let dg = g.createRadialGradient(dx, dy, 0, dx, dy, dr);
-        dg.addColorStop(0, 'rgba(150,190,150,0.18)');   // 原来是亮黄绿,加载期会闪
+        dg.addColorStop(0, 'rgba(150,190,150,0.18)');   // Used to be bright yellow-green, which flashed during load
         dg.addColorStop(1, 'rgba(196,214,166,0)');
         g.fillStyle = dg;
         g.fillRect(dx - dr, dy - dr, dr * 2, dr * 2);
     }
 
-    // --- 塘底:只有少量朦胧石影，避免出现一排脏的深色竖线 ---
+    // --- Pond floor: only a few hazy stone shadows, avoiding a row of dirty dark vertical lines ---
     for (let i = 0; i < 9; i++) {
         let px = R() * w, py = R() * h, pr = 26 + R() * 78;
         g.save();
@@ -164,10 +168,10 @@ function buildPond(w, h) {
         g.restore();
     }
 
-    // --- 水面细密水流纹 ---
+    // --- Fine surface current lines ---
     for (let i = 0; i < 64; i++) {
         let py = R() * h, px = R() * w, len = 22 + R() * 74;
-        let tilt = (R() - 0.5) * 0.5;                 // 方向别全都一样
+        let tilt = (R() - 0.5) * 0.5;                 // Do not let every line point the same way
         g.beginPath();
         g.moveTo(px, py);
         for (let k = 1; k <= 6; k++) {
@@ -178,7 +182,7 @@ function buildPond(w, h) {
         g.stroke();
     }
 
-    // --- 岸边植物 ---
+    // --- Bank-side plants ---
     for (let i = 0; i < 14; i++) {
         let edge = Math.floor(R() * 4);
         let ex, ey, ang;
@@ -205,7 +209,7 @@ function buildPond(w, h) {
         g.restore();
     }
 
-    // --- 荷叶:池塘最好看的元素 ---
+    // --- Lily pads: the pond's best-looking element ---
     let PADS = [
         ['#86ad6d', '#668e55', '#4e7447', 'rgba(204,224,175,0.42)', 'rgba(57,105,58,0.55)'],
         ['#94b979', '#71975e', '#55794d', 'rgba(214,230,185,0.40)', 'rgba(64,110,61,0.52)'],
@@ -222,20 +226,20 @@ function buildPond(w, h) {
                     R() * Math.PI * 2, PADS[Math.floor(R() * PADS.length)]);
     }
 
-    // --- 荷花 ---
+    // --- Lotus flowers ---
     let lotusSpots = [[0.10, 0.28], [0.86, 0.34], [0.20, 0.94], [0.66, 0.06]];
     for (let i = 0; i < lotusSpots.length; i++) {
         drawLotus(g, lotusSpots[i][0] * w, lotusSpots[i][1] * h,
                   Math.min(w, h) * 0.032, R() * Math.PI * 2);
     }
 
-    // --- 漂在水面的花瓣和落叶 ---
+    // --- Petals and leaves floating on the surface ---
     for (let i = 0; i < 14; i++) {
         let px = R() * w, py = R() * h, pr = 3 + R() * 5.5, pa = R() * Math.PI * 2;
         g.save();
         g.translate(px, py);
         g.rotate(pa);
-        // 花瓣形:一头尖一头圆,不是椭圆药丸
+        // Petal shape: pointed at one end, round at the other — not an elliptical pill
         g.beginPath();
         g.moveTo(-pr, 0);
         g.quadraticCurveTo(-pr * 0.1, -pr * 0.72, pr, 0);
@@ -246,7 +250,7 @@ function buildPond(w, h) {
         g.restore();
     }
 
-    // --- 四角轻微压暗,但不要黑边 ---
+    // --- Slight corner darkening, but no black edges ---
     let vig = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.40, w / 2, h / 2, Math.max(w, h) * 0.80);
     vig.addColorStop(0, 'rgba(60,90,66,0)');
     vig.addColorStop(1, 'rgba(56,86,62,0.18)');

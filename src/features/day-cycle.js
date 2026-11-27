@@ -1,30 +1,44 @@
 import { THEME, WaterGL } from '../shared/legacy-assets.js';
 
 /**
- * 光的"时段" —— 光随时间走(2026-09-26 接入)。
+ * The "phase" of the light — light follows real time (wired in 2026-09-26).
  *
- * 一句话:让池塘的天色/光向跟着**现实时间**走,于是它和池里那行时钟是自洽的
- * (时钟写着 22:07,水面就真的是夜里的样子)。
+ * In one line: the pond's sky colour and light direction follow the **real
+ * clock**, so the scene agrees with the clock line in the pond (when the clock
+ * says 22:07, the water really does look like night).
  *
- * ── 只动光,别的一律不动 ──
- * 写出去的东西只有三样,全部走既有通道:
- *   ① core/environment.js 的**时段通道**(相对量:光感乘数 / 压暗 / 色罩 / 整层乘数)
- *      —— 由 environment 与天气精确合成后交给 renderer,所以 renderer 一行没改;
- *   ② THEME.light.dir(光向)—— 消费方(鱼影/时钟影/涟漪)已改成每帧现读;
- *   ③ WaterGL.P.az / elev(GPU 涟漪高光的光向与高度角)—— 保证"光只有一个真源"。
- * 鱼的构造数学、行为、水面、事件**一个字都没碰**,同种子指纹不变。
+ * ── It only touches light, nothing else ──
+ * It writes just three things, all through existing channels:
+ *   1. The **day-phase channel** in core/environment.js (relative amounts: caustic
+ *      multiplier / dimming / grade / layer multiplier) — environment composes
+ *      them exactly with weather before handing them to the renderer, so the
+ *      renderer needed no change.
+ *   2. THEME.light.dir (light direction) — consumers (fish shadows, clock shadow,
+ *      ripples) were already changed to read it every frame.
+ *   3. WaterGL.P.az / elev (the direction and elevation of the GPU ripple
+ *      highlight) — so there is still only one source of light.
+ * Fish construction maths, behaviour, water and events are **untouched**, and the
+ * same-seed fingerprint does not change.
  *
- * ── 三条定版(用户拍板)──
- *   · 默认**开**(config.dayCycle);不喜欢的人在宿主面板里关掉即可。
- *   · 光向**走半圈**(theme.dayPhase.azAmp = 0.5):整圈时有些角度光从正下方来,影子方向很怪。
- *   · 夜间亮度**就用现在这版**(keys 里 dim 0.50 / causticMul 0.22);想改口味用宿主属性 nightDim。
+ * ── Three decisions (signed off by the user) ──
+ *   - On by default (config.dayCycle); anyone who does not like it can switch it
+ *     off in the host panel.
+ *   - The light direction moves through **half a turn** (theme.dayPhase.azAmp = 0.5):
+ *     over a full turn some angles put the light directly below, which makes
+ *     shadows point in strange directions.
+ *   - Night brightness is **the current version** (dim 0.50 / causticMul 0.22 in the
+ *     keys); use the nightDim host property to taste.
  *
- * ── 两个必须守的实现细节(都是踩过的坑)──
- *   · **宿主属性每帧读**,不能只在创建时读一次 —— 否则面板上拨了要重启壁纸才生效
- *     (idleDrift 第一版就是这么错的)。
- *   · **缓入放在"光的数值域",不放"时刻域"**:真实时间模式下睡眠唤醒会让时刻跳几小时;
- *     若在时刻域做最短路径插值,22:30 → 10:00 会被当成"往前 11.5 小时",缓冲期间画面真的
- *     走一遍午夜(先更黑再变亮,像快进)。数值域插值只有一个方向:当前色/亮度趋于目标。
+ * ── Two implementation details that must hold (both learned the hard way) ──
+ *   - **Read host properties every frame**, not once at construction — otherwise
+ *     a change in the panel only takes effect after a wallpaper restart (the first
+ *     version of idleDrift made exactly this mistake).
+ *   - **Ease in the "light value" domain, not the "time of day" domain**: in real-time
+ *     mode, waking from sleep can jump the clock by hours. Easing the hour over the
+ *     shortest path would read 22:30 → 10:00 as "11.5 hours forward", and the
+ *     transition would actually walk through midnight (darker first, then
+ *     brighter — like fast-forward). Value-domain easing has one direction: the
+ *     current colour/brightness approaches the target.
  */
 
 const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
@@ -34,28 +48,31 @@ const rgbHex = a => '#' + a.map(v => Math.round(clamp01(v / 255) * 255).toString
 export function createDayCycle({ config, environment }) {
     const P = THEME.dayPhase || {};
     const keys = (P.keys || []).slice().sort((a, b) => a.h - b.h);
-    /* ★ 基线 = "今天的样子":光向从主题当前值反推方位角(不是写死 232,否则 12:00 会有 0.5° 的偏差,
-     *   而"12:00 恒等"这条承诺必须逐字成立);涟漪高度角也抓 WaterGL 的当前值。 */
-    /* 归一到 0~360:watergl 的 P.az 用的是 0~360(232°),而 atan2 会给 -128.5°(同一个方向)。
-     * 不归一的话,读数字的人(和以后的代码)会被绕晕。 */
+    /* Baseline = "today's look": derive the azimuth from the theme's current light
+     * direction rather than hard-coding 232, which would introduce a 0.5° error at
+     * 12:00 — and the "identical at 12:00" promise has to hold literally. The
+     * ripple elevation likewise starts from WaterGL's current value. */
+    /* Normalise to 0–360: watergl's P.az uses 0–360 (232°), while atan2 returns
+     * -128.5° (the same direction). Without normalising, anyone reading the
+     * number (and future code) gets confused. */
     const baseAz = ((Math.atan2(THEME.light.dir[1], THEME.light.dir[0]) * 180 / Math.PI) % 360 + 360) % 360;
     const baseElev = (WaterGL && WaterGL.P && Number.isFinite(WaterGL.P.elev)) ? WaterGL.P.elev : 55;
     const elevNight = Number.isFinite(P.elevNight) ? P.elevNight : 30;
     const ease = Number.isFinite(P.ease) ? P.ease : 0.3;
 
-    let on = true;                 // setFeature 开关
-    let pinned = null;             // 测试/预览:把时刻钉在某个小时(null = 走真实时间)
-    let reported = '';             // 诊断:最近一次写出去的时刻
-    /* 缓入状态(null = 还没初始化 → 第一次直接到位) */
+    let on = true;                 // setFeature switch
+    let pinned = null;             // Tests/preview: pin the hour (null = follow the real clock)
+    let reported = '';             // Diagnostics: the hour last written out
+    /* Easing state (null = not initialised yet → first update snaps into place) */
     const CUR = { causticMul: null, dim: null, lm: null, az: null, rgb: null };
 
     const realHour = () => {
         const d = new Date();
         return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
     };
-    const dayness = h => clamp01(1 - Math.abs(h - 12) / 9);      // 正午 1、夜里 0
+    const dayness = h => clamp01(1 - Math.abs(h - 12) / 9);      // 1 at noon, 0 at night
 
-    /** 时刻 → 该时刻的相对量(关键帧之间线性插值) */
+    /** Hour → relative amounts for that hour (linear interpolation between keyframes) */
     function sample(h) {
         let a = keys[0], b = keys[keys.length - 1];
         for (let i = 0; i < keys.length - 1; i++) {
@@ -72,7 +89,7 @@ export function createDayCycle({ config, environment }) {
         };
     }
 
-    /** 数值域缓入(dt 给大值 = 直接到位) */
+    /** Value-domain easing (a large dt means "snap into place") */
     function easeTo(t, dt) {
         const f = clamp01(dt * ease);
         if (CUR.dim === null) {
@@ -84,12 +101,13 @@ export function createDayCycle({ config, environment }) {
         CUR.dim += (t.dim - CUR.dim) * k;
         CUR.lm += (t.lm - CUR.lm) * k;
         let d = t.az - CUR.az;
-        if (d > 180) d -= 360; else if (d < -180) d += 360;      // 角度走最短弧,别绕远
+        if (d > 180) d -= 360; else if (d < -180) d += 360;      // Take the shortest arc, not the long way round
         CUR.az += d * k;
         for (let i = 0; i < 3; i++) CUR.rgb[i] += (t.rgb[i] - CUR.rgb[i]) * k;
     }
 
-    /** 把当前值写进真通道(光向原地改,零每帧分配 —— 也避免有人持着旧数组的引用) */
+    /** Write the current values into the real channels (mutate the light direction in
+     *  place: zero per-frame allocation, and nobody keeps a stale array reference) */
     function write(hour) {
         environment.setDayPhase({
             causticMul: CUR.causticMul, dim: CUR.dim, lm: CUR.lm, grade: rgbHex(CUR.rgb)
@@ -103,7 +121,7 @@ export function createDayCycle({ config, environment }) {
         }
     }
 
-    /** 还原成"今天的样子"(关掉 / dispose 时都要走这条) */
+    /** Restore "today's look" (used both when switched off and on dispose) */
     function restore() {
         environment.setDayPhase(null);
         const r = baseAz * Math.PI / 180;
@@ -114,19 +132,21 @@ export function createDayCycle({ config, environment }) {
 
     return {
         update(dt) {
-            /* 两个开关都开才走时段:玩法开关(setFeature)× 宿主属性(config.dayCycle)。
-             * 关掉 = 目标回到 12:00 基线(不是"冻在当前天色")—— 和天气开关同一条规矩。 */
+            /* Both switches must be on for the day phase: the feature switch
+             * (setFeature) × the host property (config.dayCycle).
+             * Off = the target returns to the 12:00 baseline (not "freeze the current
+             * sky") — the same rule as the weather switch. */
             const want = on && config.dayCycle !== false;
             const dimMul = Number.isFinite(Number(config.nightDim)) ? Number(config.nightDim) : (P.nightDim ?? 1);
             const hour = want ? (pinned === null ? realHour() : pinned) : 12;
             const t = sample(hour);
             t.dim = clamp01(t.dim * dimMul);
-            t.lm = 1 - (1 - t.lm) * dimMul;          // lm 是"整层乘数",暗度倍率要按"压掉多少"缩放
+            t.lm = 1 - (1 - t.lm) * dimMul;          // lm is a whole-layer multiplier, so scale by how much it dims
             easeTo(t, dt);
             write(hour);
             reported = hour;
         },
-        /** 预览/测试:把时刻钉住(小时,可小数);传 null 回到真实时间 */
+        /** Preview/test: pin the hour (may be fractional); pass null to follow the real clock */
         setClock(hours) {
             pinned = Number.isFinite(hours) ? ((hours % 24) + 24) % 24 : null;
             return pinned;

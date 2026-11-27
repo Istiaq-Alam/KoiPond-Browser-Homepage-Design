@@ -1,22 +1,20 @@
 /**
- * Panel de ajustes en pantalla — el gear que faltaba.
+ * On-screen settings panel — the gear that was missing.
  *
- * project.json ya declara 11 propiedades reales, y platform/properties.js
- * ya sabe aplicarlas y storage/settings-store.js ya sabe guardarlas en
- * localStorage (comentario propio: "el software propio no tiene panel de
- * host, asi que la ventana de ajustes escribe en localStorage"). Lo que no
- * existia era esa ventana: sin Wallpaper Engine/Lively no habia forma de
- * tocar ni un solo ajuste. Este panel es esa pieza que faltaba, pero vive
- * DENTRO de la misma pagina que el wallpaper (no en una ventana aparte como
- * asumia el diseno original) — por eso, ademas de persistir con
- * writeSettings(), aplica el cambio de inmediato llamando a
- * window.wallpaperPropertyListener.applyUserProperties(), el mismo punto de
- * entrada que usan WE y Lively (el evento nativo 'storage' que usa
- * onSettingsChange solo se dispara en OTRAS ventanas, nunca en la propia).
+ * project.json already declares 11 real properties, platform/properties.js already
+ * knows how to apply them, and storage/settings-store.js already persists them in
+ * localStorage (its own comment says: "the standalone app has no host panel, so the
+ * settings window writes to localStorage"). What did not exist was that window:
+ * without Wallpaper Engine/Lively there was no way to change a single setting. This
+ * panel is that missing piece, but it lives INSIDE the same page as the wallpaper
+ * (not in a separate window as the original design assumed) — which is why, besides
+ * persisting with writeSettings(), it applies each change immediately by calling
+ * window.wallpaperPropertyListener.applyUserProperties(), the same entry point used
+ * by WE and Lively (the native 'storage' event used by onSettingsChange only fires
+ * in OTHER windows, never the current one).
  *
- * Con host (WE/Lively) sus valores mandan igualmente: applyUserProperties
- * se envuelve (no se reemplaza) para que, venga de donde venga el cambio,
- * el panel se mantenga sincronizado.
+ * With a host (WE/Lively) its values still win: applyUserProperties is wrapped (not
+ * replaced) so the panel stays in sync whichever way a change arrives.
  */
 import { readSettings, writeSettings, clearSettings } from '../storage/settings-store.js';
 
@@ -76,11 +74,10 @@ const CSS = `
     width: 100%; background: var(--koi-panel, rgba(232,223,199,0.11));
     color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
     border-radius: 5px; padding: 4px 6px; font: inherit;
-    /* Sin esto el DESPLEGABLE (no el <select> cerrado) lo pinta el navegador
-       con su tema claro por defecto -> texto claro sobre fondo blanco,
-       ilegible. color-scheme le dice al navegador que use su paleta oscura
-       para los controles nativos de este elemento (afecta al popup, que no
-       se puede estilar con CSS normal). */
+    /* Without this the DROPDOWN (not the closed <select>) is painted by the browser
+       with its default light theme -> light text on a white background, unreadable.
+       color-scheme tells the browser to use its dark palette for native controls of
+       this element (it affects the popup, which cannot be styled with normal CSS). */
     color-scheme: dark;
 }
 #koi-settings-panel select option {
@@ -179,10 +176,10 @@ export function createSettingsPanel({ config }) {
 			if (window.wallpaperPropertyListener) {
 				window.wallpaperPropertyListener.applyUserProperties({ [configKey]: { value: v } });
 			}
-			// "Falling leaves & petals" solo tiene sentido si dayCycle no lo tapa;
-			// no hay dependencia real entre campos aqui, pero mantenemos el
-			// sub-slider de nightDim visualmente atenuado si dayCycle esta apagado
-			// (nightDim solo se nota de noche, y sin dayCycle nunca es de noche).
+			// "Falling leaves & petals" only makes sense if dayCycle is not hiding it;
+			// there is no real field dependency here, but the nightDim sub-slider is kept
+			// visually dimmed when dayCycle is off (nightDim is only noticeable at night,
+			// and without dayCycle it never becomes night).
 			if (configKey === 'dayCycle') updateSubRows();
 		}
 		input.addEventListener('input', commit);
@@ -222,14 +219,13 @@ export function createSettingsPanel({ config }) {
 	actions.appendChild(resetBtn);
 	panel.appendChild(actions);
 
-	// Aplicar lo guardado la primera vez que se abre (por si el panel se
-	// construyo antes de que attachProperties leyera localStorage — en la
-	// practica ya se aplico en app.js, esto es solo para refrescar los
-	// controles con el valor real).
+	// Apply saved values the first time the panel is opened (in case the panel was
+	// built before attachProperties read localStorage — in practice it was already
+	// applied in app.js; this just refreshes the controls with the real values).
 	refresh();
 
-	// Mantener el panel en sincronia venga el cambio de donde venga
-	// (WE, Lively, este mismo panel, u otra pestana escribiendo localStorage).
+	// Keep the panel in sync regardless of where a change comes from (WE, Lively,
+	// this panel, or another tab writing localStorage).
 	const prevApply = window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties;
 	if (window.wallpaperPropertyListener && prevApply) {
 		window.wallpaperPropertyListener.applyUserProperties = function (props) {

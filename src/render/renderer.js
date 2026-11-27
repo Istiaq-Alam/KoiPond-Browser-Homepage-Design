@@ -5,12 +5,15 @@ import { createCaustics } from './caustics.js';
 import { LAYERS } from '../core/layers.js';
 
 /**
- * 渲染器 = 画布准备 + 自己的内建层 + 按层表顺序出图。
+ * Renderer = canvas setup + its own built-in layers + drawing in layer-table order.
  *
- * 2026-09-26 第二轮:原先 renderer.draw() 里写死九步(还带 drawClock / drawOverlay 两个回调参数),
- * 等于"渲染器知道玩法"。现在玩法自己往层表投稿(layers.add),渲染器只认层表 ——
- * 加雨/荷花/环境声可视化不用再改这个文件。
- * 内建层的绘制内容与先后顺序与第一轮逐行一致(池底→食物→生物→水面→光感→远场调色→涟漪)。
+ * Second refactor, 2026-09-26: renderer.draw() used to hard-code nine steps (and
+ * take drawClock / drawOverlay callbacks), which meant "the renderer knows about
+ * features". Now features contribute to the layer table (layers.add) and the
+ * renderer only reads the table — adding rain/lotus/ambient audio visualisation no
+ * longer requires touching this file.
+ * The built-in layers' content and order match the first version line for line
+ * (floor → food → creatures → surface → light → far tint → ripples).
  */
 export function createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment }) {
     const ctx = canvas.getContext('2d');
@@ -42,10 +45,10 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
     window.addEventListener('resize', resize);
     resize();
 
-    // ---- 内建层(渲染器自己的资产) ----
+    // ---- Built-in layers (the renderer's own assets) ----
     const detach = [
         layers.add('floor', g => { if (pondScene) g.drawImage(pondScene, -margin, 0); }),
-        // 饲料:倒序绘制与第一轮一致(后撒的先画)
+        // Food: reverse order to match the first version (most recently dropped is drawn first)
         layers.add('food', g => { for (let i = foods.length - 1; i >= 0; i--) foods[i].draw(g); }),
         layers.add('creatures', g => {
             for (let i = 0; i < kois.length; i++) drawOrder[i] = kois[i];
@@ -54,8 +57,9 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
             for (const fish of drawOrder) fish.draw(g);
         }),
         layers.add('surface', () => surface.draw()),
-        // 光感:环境给一个乘数(阴/雨压暗)。⚠️ GPU 光感路径只吃 alpha —— 所以天气靠 alpha 表达,
-        // 不能指望 extraScale(那个只有 CPU 分支认)。
+        // Light: the environment supplies a multiplier (overcast/rain dim it).
+        // NOTE: the GPU caustics path only respects alpha, so weather must be
+        // expressed through alpha; extraScale is only understood by the CPU branch.
         layers.add('light', g => {
             if (!config.enableCaustics) return;
             const k = environment ? environment.causticAlpha : 1;
@@ -64,11 +68,15 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
         layers.add('farTint', g => {
             g.fillStyle = farGradient;
             g.fillRect(0, 0, viewport.width, viewport.height * THEME.water.farSpan);
-            // 天气色罩:整幅压暗偏冷。用 **multiply** 而不是"平铺半透明"——
-            // 平铺会把画面洗灰、对比度全丢(实测亮度只掉 5%,但已经发闷);
-            // multiply 是"光变弱了",暗部与亮部按比例下来,鱼和池底的结构还在。
-            // 画在雨环与涟漪**之前**,所以雨点亮脊不会被罩子压掉。
-            // clear 时 alpha=0 ⇒ 这一笔完全不存在(与今天逐帧一致)。
+            // Weather grade: dims and cools the whole frame. **multiply** is used
+            // instead of a flat translucent overlay — a flat overlay washes the
+            // picture grey and destroys contrast (measured only 5% brightness loss,
+            // but it already looked muddy); multiply means "less light", so darks and
+            // lights scale together and the fish and pond floor keep their structure.
+            // Drawn **before** rain rings and ripples, so the rain's bright ridges are
+            // not dimmed by the grade.
+            // With clear, alpha=0 → this stroke does not exist (identical to today
+            // frame for frame).
             const grade = environment ? environment.grade : null;
             if (grade && grade.alpha > 0.001) {
                 g.save();

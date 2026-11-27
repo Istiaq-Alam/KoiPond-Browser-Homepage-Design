@@ -1,12 +1,15 @@
-// 种群管理 —— 谁的鱼数受设置控制,谁的鱼不被动(2026-09-26 第二轮重构)
+// Population management — which fish are controlled by the fish-count setting
+// and which are left alone (second refactor, 2026-09-26).
 //
-// 第一轮的 syncKois() 用 `!f.custom` 反推"这是库存锦鲤",于是:
-//   ① 任何通过 spawnFish() 投放的新生物都会被当成库存,鱼数一调就被裁掉(静默消失)
-//   ② 库存鱼永远是锦鲤 —— 想"默认一池里混几只别的生物"没有入口
-// 现在用实例上的 `origin` 显式区分:
-//   'stock'   受 config.fishCount 管理(数量不足就补、超了就裁)
-//   'spawned' 手动投放的,种群系统不碰
-//   'custom'  用户捏的鱼(由 features/custom-fish.js 自己管)
+// The first version's syncKois() inferred "this is a stock koi" from `!f.custom`, so:
+//   1. Any new creature added through spawnFish() was treated as stock and culled
+//      when the count changed (it silently disappeared).
+//   2. Stock fish were always koi — there was no way to say "start with a few other
+//      creatures in the pond too".
+// Now an explicit `origin` on the instance separates them:
+//   'stock'   managed by config.fishCount (spawn more if short, cull if over)
+//   'spawned' added manually; the population system leaves them alone
+//   'custom'  user-made fish (managed by features/custom-fish.js itself)
 export function createPopulation({ list, registry, config, stockTypeId = 'koi', onAfterSync = () => {} }) {
     function spawnStock() {
         const creature = registry.spawn(stockTypeId, { origin: 'stock' });
@@ -21,7 +24,7 @@ export function createPopulation({ list, registry, config, stockTypeId = 'koi', 
         list.splice(0, list.length, ...stock, ...others);
         onAfterSync();
     }
-    /** 手动投放(不受鱼数设置影响;origin 默认 'spawned') */
+    /** Manual spawn (not affected by the fish-count setting; origin defaults to 'spawned') */
     function spawn(typeId, opts = {}) {
         const creature = registry.spawn(typeId, { origin: opts.origin || 'spawned', ...opts });
         list.push(creature);

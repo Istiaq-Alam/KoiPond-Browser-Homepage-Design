@@ -1,9 +1,10 @@
-
-// 碰撞 —— 只认实例上的 `collision` 描述符,不再假设对方是 12 节锦鲤(2026-09-26 第二轮)
-//   胶囊(脊柱一段 + 身体半宽):鱼这类长条身体
-//   圆:乌龟/螺/漂浮物这类小生物或道具
-//   不声明 collision:不参与碰撞(荷花、蜻蜓这种不该被推开的)
-// 锦鲤之间的计算与第一轮**逐行一致**(同一套 segSegDist + 8 轮松弛 + 按体量分摊)。
+// Collisions — driven only by each instance's `collision` descriptor, with no
+// assumption that the other body is a 12-segment koi (second refactor, 2026-09-26).
+//   capsule (a spine segment + body half-width): long bodies such as fish
+//   circle: small creatures or props such as turtles, snails, floating objects
+//   no collision declared: excluded (lotus, dragonflies — things that should not be pushed)
+// Koi-to-koi maths is **line-for-line identical** to the first version (same
+// segSegDist + 8 relaxation rounds + split by body size).
 import { capsuleEnds, bodyCenter } from './shape.js';
 
 export function createCollisions({ kois, config }) {
@@ -26,7 +27,7 @@ function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
     return { d: Math.hypot(px - qx, py - qy), nx: px - qx, ny: py - qy };
 }
 
-/** 点到线段的最近距离(圆 ↔ 胶囊用) */
+/** Closest distance from a point to a segment (circle ↔ capsule) */
 function pointSegDist(px, py, ax, ay, bx, by) {
     const ux = bx - ax, uy = by - ay;
     const L = ux * ux + uy * uy;
@@ -36,11 +37,12 @@ function pointSegDist(px, py, ax, ay, bx, by) {
     return { d: Math.hypot(px - qx, py - qy), nx: px - qx, ny: py - qy };
 }
 
-const COLLIDE_RELAX = 14;      // 收敛速率(1/s)
+const COLLIDE_RELAX = 14;      // Convergence rate (1/s)
 
 /**
- * 一对生物的最近距离与法线;任一形状不支持就返回 null。
- * 法线约定:nx/ny 指向 A(与第一轮一致 —— 由 px-qx 得出)。
+ * Closest distance and normal for one pair of creatures; null if either shape is
+ * unsupported. Normal convention: nx/ny points toward A (same as the first
+ * version — derived from px - qx).
  */
 function contact(A, B) {
     const ca = A.collision, cb = B.collision;
@@ -57,7 +59,7 @@ function contact(A, B) {
     if (ca.shape === 'circle' && cb.shape === 'capsule') {
         if (!eb) return null;
         const r = pointSegDist(A.x, A.y, ...eb);
-        return { d: r.d, nx: -r.nx, ny: -r.ny };   // 反过来,法线仍指向 A
+        return { d: r.d, nx: -r.nx, ny: -r.ny };   // Flipped, so the normal still points toward A
     }
     if (ca.shape === 'circle' && cb.shape === 'circle') {
         return { d: Math.hypot(A.x - B.x, A.y - B.y), nx: A.x - B.x, ny: A.y - B.y };
@@ -69,7 +71,8 @@ function resolveFishCollisions(dt) {
     if (kois.length < 2) return;
 
     const relax = Math.min(1, 1 - Math.exp(-COLLIDE_RELAX * dt));
-    // 迭代 8 轮:成对松弛会把 A 推给 C,密集处需要多轮级联才收敛
+    // 8 iterations: pairwise relaxation pushes A into C, and dense areas need
+    // several rounds of cascading to converge.
     for (let iter = 0; iter < 8; iter++)
     for (let i = 0; i < kois.length; i++) {
         const A = kois[i];
@@ -91,7 +94,8 @@ function resolveFishCollisions(dt) {
             if (dMin > 1e-4) {
                 nx = res.nx / dMin; ny = res.ny / dMin;
             } else {
-                // 完全重合:沿双方身体轴线(没有脊柱就用中心点)分开
+                // Exact overlap: separate along the two body axes (centre points when
+                // there is no spine)
                 const [ax, ay] = bodyCenter(A);
                 const [bx, by] = bodyCenter(B);
                 let ex = ax - bx, ey = ay - by;
@@ -103,7 +107,7 @@ function resolveFishCollisions(dt) {
             const overlap = ra + cb.r - dMin;
             if (overlap <= 0) continue;
             const corr = overlap * relax;
-            // 按体量分摊:大鱼少动、小鱼多让
+            // Split by body size: big fish move less, small fish give way more
             const mA = A.sizeMul, mB = B.sizeMul, ms = mA + mB;
             const wA = mB / ms, wB = mA / ms;
 

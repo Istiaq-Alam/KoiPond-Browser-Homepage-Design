@@ -1,7 +1,8 @@
-// 模拟顺序 —— 群路径 → 食物 → 生物行为/运动 → 玩法 → 碰撞
-// (2026-09-26 第二轮:顺序不变,只把"实体必须是锦鲤"换成"实体有 update(dt)";
-//  玩法自己的每帧模拟通过 extraUpdaters 注入,排在碰撞之前 —— 与第一轮 fish.update 之后、
-//  resolveFishCollisions 之前的位置一致。)
+// Simulation order — schools → food → creature behaviour/movement → features → collisions.
+// (Second refactor, 2026-09-26: order unchanged; only "entities must be koi" became
+//  "entities must have update(dt)". A feature's per-frame simulation is injected via
+//  extraUpdaters and runs before collisions — the same position as before, after
+//  fish.update and before resolveFishCollisions.)
 export function createSimulation({ kois, foods, schoolSystem, resolveFishCollisions, extraUpdate = () => {} }) {
     return { update(dt) {
         schoolSystem.updateSchools(dt);

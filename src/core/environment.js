@@ -2,31 +2,41 @@ import { THEME } from '../shared/legacy-assets.js';
 import { mixHex, mulberry32 } from '../shared/math.js';
 
 /**
- * 环境状态(2026-09-26):天气是**观感**,不是玩法。
+ * Environment state (2026-09-26): weather is a **look**, not a gameplay feature.
  *
- * 分工:
- *   · 这里只管"当前环境是什么、正在怎么变过去"(状态 + 过渡 + 随机流)
- *   · 预设值在 theme.js(视觉唯一真源);光感与色罩的施加在 render/renderer.js;
- *     雨滴的生成与绘制在 features/weather.js(它向 weather 层投稿)
+ * Division of responsibility:
+ *   - This module owns "what the environment is and how it is transitioning"
+ *     (state + transition + random stream).
+ *   - Presets live in theme.js (the single source of truth for visuals); light
+ *     and colour grading are applied in render/renderer.js; raindrop spawning
+ *     and drawing live in features/weather.js (it contributes to the weather layer).
  *
- * 三条刻意的约束(都是"不要冲突"的落点):
- *   ① **默认晴 = 与今天逐帧一致**:clear 预设 causticAlpha 1、色罩 alpha 0;不开天气时
- *      这条链路等于没接(见 tools/test-modules.mjs 的 "天气默认不影响画面")。
- *   ② **过渡插值的是数值,不是下标**:在两个预设之间按秒 lerp(颜色按 RGB 混),
- *      所以以后加"大雨/雪"只加预设,不用改状态机;0→2 会自然经过 1(晴→阴→雨)。
- *   ③ **独立随机流**:天气绝不碰共享的 Math.random —— 否则开关一次天气,
- *      鱼的随机序列就会变(观感莫名不同、同种子指纹失去复现性)。这里用固定种子的
- *      mulberry32:连雨点的分布都是可复现的,截图/测试才有意义。
+ * Three deliberate constraints, all meant to avoid conflicts:
+ *   1. **The default (clear) matches today's look frame for frame**: the clear
+ *      preset has causticAlpha 1 and grade alpha 0, so with weather off this path
+ *      is effectively not connected (see "weather default does not affect the
+ *      picture" in tools/test-modules.mjs).
+ *   2. **Transitions interpolate values, not indices**: presets are lerped over
+ *      time (colours mixed in RGB), so adding "heavy rain" or "snow" later means
+ *      adding a preset, not changing the state machine; 0→2 naturally passes
+ *      through 1 (clear → overcast → rain).
+ *   3. **Separate random stream**: weather never touches the shared Math.random —
+ *      otherwise toggling weather would change the fish random sequence (looks
+ *      subtly different, seeded fingerprints stop reproducing). A fixed-seed
+ *      mulberry32 is used so even raindrop distribution is reproducible, which is
+ *      what makes screenshots and tests meaningful.
  */
 export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}) {
     const T = THEME.weather || { order: ['clear'], transition: 3.5, rainFade: 1, clear: { causticAlpha: 1, grade: '#000000', gradeAlpha: 0, rain: null } };
     const order = T.order;
     const presetOf = i => T[order[Math.max(0, Math.min(order.length - 1, i))]] || T.clear;
 
-    /* ---------- 时段通道(2026-09-26)----------
-     * "光随时间走"由 features/day-cycle.js 每帧写进来。它存的全是**相对量**(乘数/压暗比例),
-     * 由这里与天气合成后再提交给 renderer —— 于是【renderer 一行都不用改】,
-     * 而且"夜里下雨"这类组合天然成立(两道 multiply 会精确合成成一道,见 composeGrade)。 */
+    /* ---------- Day-phase channel (2026-09-26) ----------
+     * "Light follows real time" is written in every frame by features/day-cycle.js.
+     * It stores only **relative amounts** (multipliers / dimming ratios); this module
+     * composes them with weather before handing the result to the renderer, so
+     * 【the renderer needs no change at all】 and combinations such as "rain at night"
+     * fall out naturally (two multiplies compose exactly into one, see composeGrade). */
     const NEUTRAL_DAY = Object.freeze({ causticMul: 1, dim: 0, grade: '#ffffff', lm: 1 });
     let day = NEUTRAL_DAY;
     function setDayPhase(next) {
@@ -40,12 +50,13 @@ export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}
         return day;
     }
 
-    let index = Number(config?.weather) || 0;      // 当前(过渡中的)位置,可以是小数
-    let target = index;                            // 目标下标(整数)
-    let rainAmount = presetOf(target).rain ? 1 : 0; // 雨量 0~1(自己一条淡入淡出曲线)
+    let index = Number(config?.weather) || 0;      // Current position (may be fractional mid-transition)
+    let target = index;                            // Target index (integer)
+    let rainAmount = presetOf(target).rain ? 1 : 0; // Rain amount 0–1 (its own fade curve)
     let clock = 0;
 
-    /* 独立随机流:复用 shared/math 的 mulberry32 + 固定种子 → 雨点分布可复现 */
+    /* Independent random stream: shared/math's mulberry32 with a fixed seed →
+       reproducible raindrop distribution */
     const rng = mulberry32(seed);
     const range = (a, b) => a + rng() * (b - a);
 
@@ -70,7 +81,7 @@ export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}
         else if (rainAmount > wantRain) rainAmount = Math.max(wantRain, rainAmount - rStep);
     }
 
-    /** 当前生效的数值(在两个预设之间插值) */
+    /** Values in effect right now (interpolated between two presets) */
     function lerped() {
         const i0 = Math.floor(index), i1 = Math.min(order.length - 1, i0 + 1), f = index - i0;
         const a = presetOf(i0), b = presetOf(i1);
@@ -82,13 +93,16 @@ export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}
         };
     }
 
-    /* 两道 multiply 色罩合成成【一道】——renderer 只画一次,所以必须精确合成,不能各画一次
-     * (各画一次 = 两次全屏合成;而且"谁把画面压暗了"就说不清了)。
-     *   单道 multiply 的等效系数  f = (1-a) + a·c       (逐通道)
-     *   两道叠加            ⇒ f = f_w × f_d
-     *   反解一个 {color, alpha}:取 a' = 1-(1-a_w)(1-a_d)(两道的不透明度合成),
-     *   则 c' = (f - (1-a')) / a'。
-     * a_w=0(晴天)或 a_d=0(正午)时精确退化成另一道 ⇒ "晴 + 正午"与今天逐帧一致。 */
+    /* Two multiply grades are composed into a **single** one — the renderer draws
+     * it once, so the composition has to be exact instead of drawing two passes
+     * (two passes means two full-screen blends, and it becomes unclear what
+     * dimmed the picture).
+     *   Equivalent per-channel factor of one multiply grade: f = (1-a) + a·c
+     *   Two layers stacked:                                  f = f_weather × f_day
+     *   Solve for {color, alpha}: a' = 1-(1-a_w)(1-a_d) (combined opacity),
+     *   then c' = (f - (1-a')) / a'.
+     * With a_w = 0 (clear) or a_d = 0 (noon) this reduces exactly to the other
+     * layer, so "clear + noon" matches today frame for frame. */
     const hex2rgb = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
     const rgb2hex = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
     function composeGrade(aw, cw, ad, cd) {
@@ -102,9 +116,10 @@ export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}
     }
 
     /**
-     * 返回"当前该有多少条雨丝在场"(不是"这一帧生成几个")——
-     * 雨丝的生命由它自己的下落决定,所以维持数量比发射速率更好控:
-     * perSec 在这里的含义是"满雨时的在场条数",由雨的淡入淡出按比例缩放。
+     * Returns "how many raindrops should be on screen right now" (not "how many
+     * to spawn this frame"). A drop's lifetime is decided by its own fall, so
+     * maintaining a count is easier to control than an emission rate: perSec here
+     * means "drops on screen at full rain", scaled by the rain fade.
      */
     function rainSpawnCount() {
         const r = presetOf(target).rain;
@@ -121,9 +136,10 @@ export function createEnvironment({ config, transition, seed = 0x9e3779b9 } = {}
         get settled() { return Math.abs(index - target) < 1e-3; },
         get rainAmount() { return rainAmount; },
         setDayPhase,
-        /** 光感总量 = 天气衰减 × 时段光感乘数 × 时段整层乘数(三者都是"光还剩多少",合成成一次乘法) */
+        /** Total light = weather attenuation × day-phase caustic multiplier × day-phase layer multiplier
+         *  (all three are "how much light is left", multiplied together once) */
         get causticAlpha() { return lerped().causticAlpha * day.causticMul * day.lm; },
-        /** 天气色罩 × 时段色罩 → 精确合成一道(见 composeGrade) */
+        /** Weather grade × day grade → one exactly composed grade (see composeGrade) */
         get grade() { return composeGrade(lerped().gradeAlpha, lerped().grade, day.dim, day.grade); },
         get dayPhase() { return day; },
         rainSpawnCount,

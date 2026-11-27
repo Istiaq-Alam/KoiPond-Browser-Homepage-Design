@@ -1,30 +1,30 @@
 /**
- * 自持事件的素材(落叶 4 + 花瓣 4)—— cargar los PNG ya pre-procesados.
+ * Assets for idle events (4 leaves + 4 petals) — loads the already pre-processed
+ * PNGs.
  *
- * Antes esto cargaba el .webp de 256px y usaba getImageData() en tiempo de
- * ejecucion para recortar el bounding box y normalizar el alpha (ver
- * tools/bake-idle-sprites.js, que ahora hace exactamente ese trabajo una
- * sola vez, offline). El motivo del cambio:
+ * This used to load the 256px .webp and run getImageData() at run time to crop
+ * the bounding box and normalise alpha (see tools/bake-idle-sprites.js, which now
+ * does exactly that work once, offline). Why the change:
  *
- *   Bajo file:// (Wallpaper Engine, doble clic en index.html, Lively, o
- *   cualquier host que sirva el HTML sin servidor) Chromium marca el canvas
- *   como "tainted" en cuanto se dibuja una imagen cargada por file:// y se
- *   intenta leer con getImageData — lanza SecurityError. Bajo un servidor
- *   http normal nunca pasaba, así que no se veía en el navegador de
- *   desarrollo, pero en cualquier wallpaper host de verdad esto apagaba
- *   la funcion entera (idle-drift.js lo trata como "faltan assets" y deja
- *   de generar hojas/petalos, con un error en consola).
+ *   Under file:// (Wallpaper Engine, double-clicking index.html, Lively, or any
+ *   host that serves the HTML without a server) Chromium marks the canvas as
+ *   "tainted" as soon as an image loaded from file:// is drawn and then read with
+ *   getImageData — it throws SecurityError. Under a normal http server this never
+ *   happened, so it was invisible in the development browser, but on any real
+ *   wallpaper host it disabled the whole feature (idle-drift.js treats it as
+ *   "assets missing" and stops generating leaves/petals, with an error in the
+ *   console).
  *
- *   La solucion no es intentar leer los pixeles en el propio host (seguiria
- *   tainted): es no necesitar leerlos ahi. tools/bake-idle-sprites.js hace
- *   el recorte + reescalado + normalizacion de alpha una vez, en Node (con
- *   sharp), y deja el resultado listo como PNG en assets/idle/*.baked.png.
- *   Esta version solo hace new Image() + drawImage: cero getImageData, cero
- *   tainting, funciona igual en file:// que en http(s)://.
+ *   The fix is not to try reading pixels on the host (still tainted): it is to not
+ *   need to read them there. tools/bake-idle-sprites.js does the crop + rescale +
+ *   alpha normalisation once, in Node (with sharp), and leaves the result ready as
+ *   PNGs in assets/idle/*.baked.png. This version only does new Image() +
+ *   drawImage: no getImageData, no tainting, identical behaviour on file:// and
+ *   http(s)://.
  */
 
-/* Ya vienen recortados y en su tamano de muestra final (ver
- * tools/bake-idle-sprites.js): no hace falta bbox ni reescalado aqui. */
+/* They already come cropped and at their final display size (see
+ * tools/bake-idle-sprites.js), so no bbox or rescaling is needed here. */
 export const IDLE_ASSET_FILES = {
 	leaf: ['assets/idle/leaf-1.baked.png', 'assets/idle/leaf-2.baked.png',
 	       'assets/idle/leaf-3.baked.png', 'assets/idle/leaf-4.baked.png'],
@@ -33,12 +33,13 @@ export const IDLE_ASSET_FILES = {
 };
 
 /**
- * @param opts.base 资源前缀(默认空 = 相对页面根;宿主打包后也走相对路径)
+ * @param opts.base asset prefix (default empty = relative to the page root; a host
+ *        bundle still uses relative paths)
  */
 export function createIdleSprites({ base = '' } = {}) {
 	const groups = { leaf: [], petal: [] };
 	let expected = 0, loaded = 0;
-	const failedFiles = [];          // 缺了哪些:报错要能直接指名道姓
+	const failedFiles = [];          // Which files are missing: errors should name them
 
 	function prep(url) {
 		return new Promise(resolve => {
@@ -55,7 +56,7 @@ export function createIdleSprites({ base = '' } = {}) {
 		});
 	}
 
-	/** 异步加载;完成前 groups 为空 —— 玩法会等到 complete 才开始生成(不画假件) */
+	/** Load asynchronously; groups are empty until done — the feature waits for complete before spawning (no fake props) */
 	function load() {
 		const jobs = [];
 		for (const kind of Object.keys(IDLE_ASSET_FILES)) {
@@ -73,7 +74,7 @@ export function createIdleSprites({ base = '' } = {}) {
 		get ready() { return expected > 0 && loaded + failedFiles.length >= expected; },
 		get failed() { return failedFiles.length; },
 		failedFiles,
-		/** 全部素材就绪且一件不缺 —— 玩法据此决定"要不要生成" */
+		/** Every asset is ready and none is missing — the feature uses this to decide whether to spawn */
 		get complete() { return expected > 0 && loaded === expected && failedFiles.length === 0; },
 		inspect: () => ({ expected, loaded, failed: failedFiles.length, failedFiles: [...failedFiles],
 		                  leaf: groups.leaf.length, petal: groups.petal.length,

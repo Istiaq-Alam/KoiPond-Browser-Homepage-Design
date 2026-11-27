@@ -4,28 +4,31 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Koi Pond Wallpaper</title>
-    <!-- 首帧底色内联:外部 style.css 要等一个请求,而这几毫秒里露出来的是 WE/CEF 的默认白。
-     内联之后 HTML 一解析完就是深水色,白闪被压到最短。值必须与 style.css 的 body 底色一致。 -->
+    <!-- First-frame background, inlined: an external style.css costs one request, and
+     during those milliseconds WE/CEF shows its default white. Inlined, the page is
+     deep water as soon as the HTML is parsed, which shortens the white flash as much
+     as possible. The value must match the body background in style.css. -->
 <style>html,body{background:#0a1f20}</style>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div id="vignette"></div>
     <canvas id="wallpaper-canvas"></canvas>
-    <!-- 形状真源:编辑器(editor.html)和壁纸共用同一份,必须在 script.js 之前加载 -->
+    <!-- Shape source of truth: the editor (editor.html) and the wallpaper share this
+         one file, so it must load before script.js -->
     <script src="theme.js"></script>
     <script src="koishape.js"></script>
-    <!-- 光感 / 涟漪的 WebGL 生成器(值 = 用户认可的基线,见 watergl.js 头部注释)。
-         它只生成"要叠上去的那张图",合成仍然由 script.js 的 ctx 做 ——
-         所以池塘、鱼、饲料、时间、水面扰动全都不动。 -->
+    <!-- WebGL generators for caustics / ripples (values = the baseline the user
+         approved, see the header of watergl.js). They only generate "the image to
+         composite"; compositing is still done by script.js's ctx — so the pond, fish,
+         food, clock and surface disturbance all stay untouched. -->
     <script src="watergl.js"></script>
     <script>globalThis.KoiShared = { THEME, KOI_SHAPE, WaterGL };</script>
-    <!-- src/app.js usa import/export de ES modules; bajo file:// (Wallpaper
-         Engine, doble clic en index.html, la mayoria de apps que solo cargan
-         el HTML) Chromium bloquea esos modulos por CORS y la pagina se queda
-         en blanco. app.bundle.js es el mismo codigo compilado con esbuild a
-         un script normal (IIFE) que funciona en cualquier host. Para
-         regenerarlo tras editar algo en src/: node tools/bundle.js -->
+    <!-- src/app.js uses ES import/export; under file:// (Wallpaper Engine, opening
+         index.html directly, most apps that only load the HTML) Chromium blocks such
+         modules for CORS reasons and the page stays blank. app.bundle.js is the same
+         code compiled with esbuild into a plain script (IIFE) that works on any host.
+         Regenerate it after editing anything in src/: node tools/bundle.js -->
     <script src="src/app.bundle.js"></script>
 </body>
 </html>

@@ -1,18 +1,21 @@
 import { THEME, WaterGL } from '../shared/legacy-assets.js';
-/* ★ 光向【每帧现读】,不再在加载时解构。
- *   原来是 `const [lx(), ly()] = THEME.light.dir` —— 加载时固化,
- *   之后运行时光向转了也【完全不动】(影子/涟漪/时钟偏移全都不跟),典型的"改了没反应"。
- *   这是"光随时间走"(experiments/day-phase)的前提。
- *   ⚠️ THEME.light.dir 必须保持【单位向量】:多处拿它做投影与偏移量。 */
+/* Light direction is read **every frame**, not destructured at load time.
+ * It used to be `const [lx(), ly()] = THEME.light.dir`, fixed at load, so when
+ * the light direction turned at run time nothing moved (shadows, ripples and
+ * clock offset all ignored it) — the classic "I changed it and nothing happened".
+ * This is a prerequisite for "light follows real time" (experiments/day-phase).
+ * Note: THEME.light.dir must stay a **unit vector** — several places use it for
+ * projections and offsets. */
 const lx = () => THEME.light.dir[0];
 const ly = () => THEME.light.dir[1];
 
 class Ripple {
 
-    /** profile 默认 = 鼠标涟漪那套(THEME.water.ripple);雨滴传自己的(同一套参数的派生) */
+    /** Default profile = the cursor-ripple one (THEME.water.ripple); raindrops pass their own (derived from the same parameters). */
     constructor(x, y, power, profile, deps) {
         const T = this.T = profile || THEME.water.ripple;
-        // 依赖从外面注入(而不是闭包):这样同一个类既能给鼠标涟漪用,也能给雨滴场用
+        // Dependencies are injected rather than captured in a closure, so the same
+        // class serves both cursor ripples and the raindrop field.
         this.viewport = (deps && deps.viewport) || { width: 1, height: 1 };
         this.config = (deps && deps.config) || {};
         this.x = x; this.y = y;
@@ -21,10 +24,12 @@ class Ripple {
         this.dead = false;
         this.life = T.life[0] + power * T.life[1];
         this.speed = T.speed[0] + power * T.speed[1];
-        // ★ 波长不在这里定死:λ = lamRatio × 当前半径(见 draw()),这样环永远是"细线"。
-        // ★ amp/扩散衰减已经不需要了 —— 现在是"画"出来的环,不是物理高度场。
-        //   留着会让人以为调它能改涟漪强度(实际只影响 fade 之外的空数据)。
-        // 角向包络的抖动种子:每个涟漪不同,环才不会长得一模一样。
+        // NOTE: wavelength is not fixed here: λ = lamRatio × current radius (see draw()),
+        // so a ring always stays a thin line.
+        // NOTE: amp / spread attenuation is no longer needed — this is a painted ring,
+        // not a physical height field. Keeping it would suggest it adjusts ripple
+        // strength when it would only affect unused data outside fade.
+        // Angular-envelope jitter seed: different per ripple so rings are not identical.
         this.seed = (x * 0.0131 + y * 0.0217 + power * 1.7) % (Math.PI * 2);
     }
     update(dt) {
@@ -52,8 +57,10 @@ class Ripple {
         const R = this.radius;
         if (R < 2) return;
 
-        // 雨滴强制走 Canvas 路径:GPU 那条路是给"主角级"鼠标涟漪的,几十上百个雨环挤上去
-        // 会把它的容量吃光(而且 GPU 分支不支持低配剖面)。见 createRainRipples()。
+        // Raindrops are forced onto the Canvas path: the GPU path is reserved for
+        // lead-role cursor ripples, and hundreds of rain rings would exhaust its
+        // budget (and the GPU branch does not support the lightweight profile).
+        // See createRainRipples().
         if (this.useGpu !== false && this.config.useGpuRipples && typeof WaterGL !== 'undefined' && WaterGL.init()) {
             const a0 = this.intensity();
             if (a0 < 0.035) return;
@@ -75,9 +82,9 @@ class Ripple {
             }
             return;
         }
-        const lam = R * T.lamRatio;               // ★ λ ∝ 半径:细环比例在任何大小都成立
-        const hwRidge = lam * T.ridgeFrac;        // 亮脊半宽(剖面是 Hann → FWHM = 半宽)
-        const hwFlank = lam * T.flankFrac;        // 暗带半宽(同上)
+        const lam = R * T.lamRatio;               // NOTE: λ ∝ radius, so the thin-ring ratio holds at any size
+        const hwRidge = lam * T.ridgeFrac;        // Bright ridge half-width (the profile is Hann, so FWHM = half-width)
+        const hwFlank = lam * T.flankFrac;        // Dark band half-width (same)
         const a = this.intensity();
         if (a < 0.035) return;
 
@@ -91,7 +98,7 @@ class Ripple {
             const ar = T.ridgeAmp * damp, af = T.flankAmp * damp;
             ridges.push([rc, hwRidge, ar]);
             rmin = Math.min(rmin, rc - hwRidge); rmax = Math.max(rmax, rc + hwRidge);
-            for (let s = -1; s <= 1; s += 2) {        // ★ 两侧都要有暗带(原来只有内侧)
+            for (let s = -1; s <= 1; s += 2) {        // NOTE: both sides need a dark band (there used to be only the inner one)
                 const rt = rc + s * lam * T.flankOffset;
                 if (rt > 3) {
                     flanks.push([rt, hwFlank, af]);
@@ -107,7 +114,7 @@ class Ripple {
         if (!sc) return;
         const g = sc.g, S = sc.c.width, cx = S / 2, cy = S / 2;
 
-        // ---- 第一趟:亮脊(screen 加光) ----
+        // ---- Pass 1: bright ridges (screen add) ----
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.globalCompositeOperation = 'source-over';
         g.clearRect(0, 0, S, S);
@@ -121,8 +128,8 @@ class Ripple {
         ctx.drawImage(sc.c, 0, 0, S, S, this.x - cx, this.y - cy, S, S);
         ctx.restore();
 
-        // ---- 第二趟:两侧暗带(压暗),同一条包络 ----
-        if (flanks.length && T.troughAlpha > 0) {          // 雨滴剖面 troughAlpha=0 → 这一趟整段省掉(省一半成本)
+        // ---- Pass 2: dark bands on both sides, same envelope ----
+        if (flanks.length && T.troughAlpha > 0) {          // Rain profile has troughAlpha=0, so this pass is skipped entirely (half the cost)
             g.clearRect(0, 0, S, S);
             rippleProfile(g, S, rin, rout, flanks, T);
             g.globalCompositeOperation = 'source-in';
@@ -137,9 +144,9 @@ class Ripple {
 function rippleArcGradient(g, cx, cy, rout, head, full, seed, floor, profile) {
     const T = profile || THEME.water.ripple;
     const floorA = Math.max(0, Math.min(0.9, floor));
-    const env = (d) => {                              // d = 离光夹角(弧度)
+    const env = (d) => {                              // d = angle away from the light (radians)
         let c = Math.cos(d);
-        if (c < 0) c = 0;                             // 暗带和亮线同形状,只是地板不同
+        if (c < 0) c = 0;                             // Dark bands and bright lines share a shape, only the floor differs
         return floorA + (1 - floorA) * Math.pow(c, T.arcPower);
     };
     const a0 = Math.atan2(ly(), lx());
@@ -147,7 +154,7 @@ function rippleArcGradient(g, cx, cy, rout, head, full, seed, floor, profile) {
         const N = Math.max(12, T.arcStops | 0);
         const gr = g.createConicGradient(a0, cx, cy);
         for (let i = 0; i <= N; i++) {
-            const f = i / N;                          // 绕一整圈的进度
+            const f = i / N;                          // Progress around the full circle
             let e = env(f * Math.PI * 2) * (1 + T.arcJitter * Math.sin(f * Math.PI * 6 + seed));
             if (e < 0) e = 0;
             gr.addColorStop(f, head + Math.min(1, full * e).toFixed(4) + ')');
@@ -201,9 +208,9 @@ function rippleGeomCheck() {
     const gap = T.flankOffset - T.flankFrac - T.ridgeFrac;
     if (gap > 0.05 || gap < -0.30) {
         rippleGeomWarned = true;
-        console.warn('[koi] 涟漪几何:亮脊和暗带之间 ' + (gap > 0 ? '留了 ' + gap.toFixed(2) : '重叠了 ' + (-gap).toFixed(2)) +
-                     'λ(flankOffset ' + T.flankOffset + ' − flankFrac ' + T.flankFrac + ' − ridgeFrac ' + T.ridgeFrac +
-                     ')—— 交点应当刚好搭上(±0.05λ 内)。');
+        console.warn('[koi] Ripple geometry: bright ridge and dark band ' + (gap > 0 ? 'leave a gap of ' + gap.toFixed(2) : 'overlap by ' + (-gap).toFixed(2)) +
+                     'λ (flankOffset ' + T.flankOffset + ' − flankFrac ' + T.flankFrac + ' − ridgeFrac ' + T.ridgeFrac +
+                     ') — they should just meet (within ±0.05λ).');
     }
 }
 
@@ -226,9 +233,11 @@ export function createRipples({ config, viewport }) {
 const ripples = [];
 function spawnRipple(x, y, power) {
     const T = THEME.water.ripple;
-    // ① 总数上限:超了顶掉【最老】的(它本来也最淡、最接近消失)
+    // 1. Total cap: when full, drop the **oldest** ripple (it is already the
+    //    faintest and closest to disappearing).
     while (ripples.length >= T.maxLive) ripples.shift();
-    // ② 同处叠加抑制:刚冒出来、强度接近、位置几乎重合的,不重复冒
+    // 2. Merge suppression at the same spot: skip a new ripple when a recent one
+    //    has similar strength and almost the same position.
     for (let i = ripples.length - 1; i >= 0; i--) {
         const r = ripples[i];
         if (r.age > T.mergeAge) break;
@@ -236,7 +245,7 @@ function spawnRipple(x, y, power) {
         if (Math.abs(r.power - power) < T.mergePower &&
             dx * dx + dy * dy < T.mergeDist * T.mergeDist) return;
     }
-    ripples.push(new Ripple(x, y, power, undefined, { viewport, config }));   // ★ 这里必须是真的 push:按行替换曾把它改成自调用
+    ripples.push(new Ripple(x, y, power, undefined, { viewport, config }));   // NOTE: this must be a real push
 }
 
 
@@ -244,13 +253,16 @@ return { ripples, spawnRipple, update(dt) { for (let i = ripples.length - 1; i >
 }
 
 /**
- * 雨滴场(2026-09-26):和鼠标涟漪**同一个 Ripple 类、同一套剖面参数**(profile 由
- * theme.weather.*.rain 派生自 THEME.water.ripple)—— 所以雨点和水面是"同一种水",
- * 不会出现两种圈。区别只有三处:
- *   ① 独立数组 + 独立上限(雨再大也挤不掉鼠标涟漪)
- *   ② 强制 Canvas 路径(不抢 GPU 涟漪容量)
- *   ③ 自己的随机流由调用方给(天气用 environment.rng,绝不碰共享 Math.random)
- * 绘制层由调用方决定:天气投稿在 weather 层(鼠标涟漪之上还是之下由层表说了算)。
+ * Raindrop field (2026-09-26): **the same Ripple class and the same profile
+ * parameters as cursor ripples** (its profile is derived by theme.weather.*.rain
+ * from THEME.water.ripple) — so rain and water surface are "the same water" and
+ * there are never two kinds of rings. Only three differences:
+ *   1. Its own array + its own cap (no amount of rain can crowd out cursor ripples).
+ *   2. Forced onto the Canvas path (does not take GPU ripple capacity).
+ *   3. Its own random stream, supplied by the caller (weather uses environment.rng
+ *      and never touches the shared Math.random).
+ * Which layer draws it is up to the caller: weather contributes to the weather
+ * layer, and the layer table decides whether that is above or below cursor ripples.
  */
 export function createRainRipples({ viewport, config, profile }) {
     const P = profile || THEME.water.ripple;
@@ -260,9 +272,9 @@ export function createRainRipples({ viewport, config, profile }) {
         get count() { return list.length; },
         get cap() { return cap; },
         spawn(x, y, power) {
-            while (list.length >= cap) list.shift();      // 超了顶掉最老的(它最淡)
+            while (list.length >= cap) list.shift();      // Drop the oldest (faintest) when over the cap
             const r = new Ripple(x, y, power, P, { viewport, config });
-            r.useGpu = false;                             // 雨滴不走 GPU 路径
+            r.useGpu = false;                             // Raindrops never take the GPU path
             list.push(r);
         },
         update(dt) {

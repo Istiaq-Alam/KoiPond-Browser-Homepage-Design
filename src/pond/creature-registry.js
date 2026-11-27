@@ -1,19 +1,23 @@
-// 生物注册表 —— 「鱼种(数据)」与「生物(实体类)」分开(2026-09-26 第二轮重构)
+// Creature registry — "fish type (data)" and "creature (entity class)" are
+// separate concerns (second refactor, 2026-09-26).
 //
-// 第一轮只有一种实体:`Koi` 类。`registerFishType()` 能注册的只是**同一套身体**的参数
-// (骨架间距/体型倍率/速度/转向/碰撞半径/花纹),所以文档里只能写"乌龟/青蛙需要新实体或控制器,
-// 不能仅靠数据实现" —— 也就是说"加一种新生物"必须去改 app.js / fish.js。
+// The first version had exactly one entity: the `Koi` class. registerFishType()
+// could only register parameters for **the same body** (segment spacing, size
+// multiplier, speed, turning, collision radius, pattern), so the docs could only
+// say "turtles/frogs need a new entity or controller and cannot be done with data
+// alone" — i.e. "add a new creature" always meant editing app.js / fish.js.
 //
-// 现在:鱼种用 `creature: '<kind>'` 声明自己用哪套**身体与控制器**(默认 'koi-fish'),
-// 新生物 = 写一个自己的 kind 文件 + 在 builtins 里注册一行,核心文件一行不用改。
+// Now a fish type declares which **body and controller** it uses with
+// `creature: '<kind>'` (default 'koi-fish'), so a new creature means writing its
+// own kind file and registering one line in builtins; no core file changes.
 //
-// 实例契约(注册时校验,见 docs/extending.md):
-//   update(dt)          每帧推进(必需)
-//   draw(ctx)           在 creatures 层画自己,按 depth 排序(必需)
-//   depth               0~1,越大越靠前(必需)
-//   translate(dx, dy)   被碰撞推开时整体位移(有碰撞就必须有)
+// Instance contract (validated at spawn; see docs/extending.md):
+//   update(dt)          advance every frame (required)
+//   draw(ctx)           draw itself on the creatures layer, sorted by depth (required)
+//   depth               0–1, larger is nearer (required)
+//   translate(dx, dy)   move the whole body when pushed by a collision (required with collision)
 //   collision           null | { shape:'capsule', half, r, end } | { shape:'circle', r }
-//   dispose?()          释放自己的监听/定时器
+//   dispose?()          release its own listeners/timers
 export function createCreatureRegistry({ types }) {
     const kinds = new Map();
 
@@ -25,7 +29,7 @@ export function createCreatureRegistry({ types }) {
         return () => kinds.delete(id);
     }
 
-    /** 按鱼种生成一只生物:鱼种决定参数,kind 决定身体 */
+    /** Spawn one creature for a fish type: the type supplies parameters, the kind supplies the body */
     function spawn(typeId, opts = {}) {
         const type = types.get(typeId);
         const kindId = type.creature || 'koi-fish';
@@ -46,7 +50,7 @@ export function createCreatureRegistry({ types }) {
         register,
         spawn,
         has: id => kinds.has(id),
-        /** kind 带出来的额外导出(例如锦鲤把 Koi 类给"自定义鱼"继承用) */
+        /** Extra exports from a kind (e.g. koi exposes the Koi class so custom fish can extend it) */
         exports: id => kinds.get(id)?.exports || {},
         kindOf: typeId => types.get(typeId).creature || 'koi-fish',
         list: () => [...kinds.keys()]

@@ -1,4 +1,3 @@
-
 export function createOverlay({ kois, mouse }) {
 function customBtnRectCss() {
     const g = window.__koiGeom;
@@ -19,7 +18,8 @@ function drawRoundRect(g, x, y, w, h, r) {
 }
 
 function drawCustomOverlay(g) {
-    // ① 鱼名:鼠标靠近才显示。常驻会像水印,而壁纸不该有水印
+    // 1. Fish names: only show when the cursor is near. Always-on labels look like a
+    //    watermark, and a wallpaper should not have a watermark.
     if (mouse.active) {
         g.textAlign = 'center';
         g.textBaseline = 'middle';
@@ -42,14 +42,14 @@ function drawCustomOverlay(g) {
             g.globalAlpha = 1;
         }
     }
-    // ② 右上角入口
+    // 2. Top-right entry point
     const r = customBtnRectCss();
     if (!r || !mouse.active) return;
-    const pad = 54;                      // 命中范围比按钮大一圈,不然很难对准角落
+    const pad = 54;                      // Hit area is larger than the button, otherwise the corner is hard to hit
     const dx = Math.max(r.x - mouse.x, 0, mouse.x - (r.x + r.w));
     const dy = Math.max(r.y - mouse.y, 0, mouse.y - (r.y + r.h));
     const dist = Math.hypot(dx, dy);
-    if (dist > pad) return;              // 离得远就完全不画 —— 壁纸上不该常年挂个按钮
+    if (dist > pad) return;              // Draw nothing when far away — a wallpaper should not have a permanent button
     g.globalAlpha = 0.30 + 0.70 * (1 - dist / pad);
     g.fillStyle = 'rgba(10,26,24,0.66)';
     drawRoundRect(g, r.x, r.y, r.w, r.h, r.h / 2); g.fill();

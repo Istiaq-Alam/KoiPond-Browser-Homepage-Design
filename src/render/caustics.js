@@ -8,7 +8,7 @@ let causticTextureReady = false;
 
 const causticWarm = document.createElement('canvas');
 const causticMask = document.createElement('canvas');
-let causticFeather = null;   // 边框羽化遮罩(只淡四条边,见下)
+let causticFeather = null;   // Edge feather mask (only fades the four edges; see below)
 causticTexture.onload = () => {
     causticTextureReady = true;
     causticWarm.width = causticTexture.naturalWidth;
@@ -37,12 +37,12 @@ causticTexture.onload = () => {
         const fg = causticFeather.getContext('2d');
         fg.fillStyle = '#fff';
         fg.fillRect(0, 0, W0, H0);
-        fg.globalCompositeOperation = 'destination-out';   // 用渐变"擦掉"边上一圈
+        fg.globalCompositeOperation = 'destination-out';   // Use gradients to "erase" a border
         const wx = W0 * FW, wy = H0 * FW;
         const band = (x, y, w, h, gx0, gy0, gx1, gy1) => {
             const gr = fg.createLinearGradient(gx0, gy0, gx1, gy1);
-            gr.addColorStop(0, 'rgba(0,0,0,1)');   // 边界处擦干净
-            gr.addColorStop(1, 'rgba(0,0,0,0)');   // 往里恢复
+            gr.addColorStop(0, 'rgba(0,0,0,1)');   // Fully erased at the edge
+            gr.addColorStop(1, 'rgba(0,0,0,0)');   // Restored toward the middle
             fg.fillStyle = gr;
             fg.fillRect(x, y, w, h);
         };
@@ -55,9 +55,11 @@ causticTexture.onload = () => {
     wg.drawImage(causticFeather, 0, 0);
     wg.globalCompositeOperation = 'source-over';
 
-    // 大尺度遮罩:★ 不能直接拿上面这张做 overlay。
-    // 焦散贴图约 95% 是黑,而 overlay 遇黑就压暗 —— 整屏会蒙一层灰(实测亮度 74.9 → 66.2)。
-    // 用 lighter 把底色抬到中灰,overlay 才是中性的:亮纹处提亮,其余基本不动。
+    // Large-scale mask: NOTE: the texture above cannot be used for overlay directly.
+    // The caustic texture is about 95% black, and overlay darkens on black — the
+    // whole screen would get a grey film (measured brightness 74.9 → 66.2).
+    // Use lighter to lift the base to mid-grey, which makes overlay neutral: bright
+    // filaments get brighter, everything else barely moves.
     causticMask.width = causticWarm.width;
     causticMask.height = causticWarm.height;
     let mg = causticMask.getContext('2d');
@@ -76,16 +78,18 @@ function buildCausticBlades() {
     const out = [];
     for (let i = 0; i < CAUSTIC_BLADES; i++) {
         out.push({
-            cx: (R() * 1.8 - 0.4) * viewport.width,          // 允许飘到画面外,边缘才不会突然断掉
+            cx: (R() * 1.8 - 0.4) * viewport.width,          // Allowed to drift off-screen so edges never cut off abruptly
             cy: (R() * 1.8 - 0.4) * viewport.height,
             rot: R() * Math.PI * 2,
             spin: (R() - 0.5) * THEME.light.spin,
 
-            // ★ 尺寸是"光有多宽"的唯一开关。光带贴图本身就宽,铺太大会糊成一片云;
-            //   实测 0.30~0.50 时接近 1:1,光带保持"带状"而不是"团状"。
+            // NOTE: size is the only control over "how wide the light is". The light
+            // strip texture is already wide, and tiling it too large blurs into a
+            // cloud; measured, 0.30–0.50 is close to 1:1 and keeps the light as
+            // strips rather than blobs.
 
             size: base * (THEME.light.size[0] + R() * THEME.light.size[1]),
-            amp: base * (0.16 + R() * 0.18),        // 漂移半径(原来 0.10~0.23,动得太慢)
+            amp: base * (0.16 + R() * 0.18),        // Drift radius (used to be 0.10–0.23, which moved too slowly)
             ph: R() * Math.PI * 2,
             sp: THEME.light.drift[0] + R() * THEME.light.drift[1],
             al: THEME.light.alpha[0] + R() * THEME.light.alpha[1]
@@ -96,7 +100,7 @@ function buildCausticBlades() {
 
 const PATCH_BLOBS = THEME.light.patchBlobs;
 const PATCH_PEAK  = THEME.light.patchPeak;
-const USE_CAUSTIC_PATCH = true;   // 关掉可量出遮罩吃掉了多少光
+const USE_CAUSTIC_PATCH = true;   // Turning this off lets you measure how much light the mask eats
 function buildCausticPatch(w, h) {
     const c = document.createElement('canvas');
     c.width = Math.max(1, w); c.height = Math.max(1, h);
@@ -126,10 +130,11 @@ function ensureCausticScratch() {
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         causticScratch = { c: c, g: c.getContext('2d') };
-        // 建大一圈(各边 +30%):遮罩要平移/缩放,余量不够会露边
+        // Build one size larger (+30% per side): the mask is translated and scaled,
+        // and without enough margin its edges show.
         const padP = Math.round(Math.max(w, h) * 0.30);
         causticPatch = buildCausticPatch(w + padP * 2, h + padP * 2);
-        causticBlades = buildCausticBlades();      // 尺寸变了,随机布局要重掷
+        causticBlades = buildCausticBlades();      // Size changed, so the random layout must be re-rolled
     }
     return causticScratch;
 }
@@ -162,7 +167,8 @@ function drawCausticsEx(g, baseAlpha, extraScale, offsetX) {
     for (let i = 0; i < causticBlades.length; i++) {
         const B = causticBlades[i];
         const s = B.size * k;
-        // 漂移用两个速度略不同的正弦(利萨如),轨迹就不会退化成一条直线来回
+        // Drift uses two sinusoids with slightly different speeds (a Lissajous
+        // figure), so the path does not collapse into a straight back-and-forth line.
         const x = B.cx + WATER_MARGIN + Math.cos(t * B.sp + B.ph) * B.amp;
         const y = B.cy + Math.sin(t * B.sp * 1.37 + B.ph) * B.amp;
         sg.save();
@@ -194,7 +200,8 @@ function drawCausticsEx(g, baseAlpha, extraScale, offsetX) {
     g.save();
     g.globalCompositeOperation = 'screen';
     g.globalAlpha = baseAlpha;
-    // 水下画布比视口宽 2*WATER_MARGIN,所以默认要左移回去;画在水面层时偏移为 0
+    // The underwater canvas is 2*WATER_MARGIN wider than the viewport, so by
+    // default it must shift back left; when drawn on the surface layer the offset is 0.
     g.drawImage(sc.c, offsetX === undefined ? -WATER_MARGIN : offsetX, 0, SW, SH);
     g.restore();
 

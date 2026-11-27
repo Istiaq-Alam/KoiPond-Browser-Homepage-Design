@@ -21,8 +21,10 @@ export function hexRgba(hex, alpha) {
     let n = parseInt(hex.slice(1), 16);
     return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
 }
-// 画面统一从左上打光。所有物体的明暗都要沿它,不能各自为政
-// 视觉常量一律从 theme.js 取(唯一真源,见那里的注释)
+// The whole scene is lit from the top-left. Every object's shading must follow
+// that, not invent its own direction.
+// Visual constants always come from theme.js (single source of truth, see the
+// notes there).
 export function mixHex(a, b, t) {
     let na = parseInt(a.slice(1), 16), nb = parseInt(b.slice(1), 16);
     let r = Math.round(((na >> 16) & 255) + ((((nb >> 16) & 255) - ((na >> 16) & 255)) * t));
