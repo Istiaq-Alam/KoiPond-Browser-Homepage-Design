@@ -40,6 +40,15 @@ export const DEFAULT_SETTINGS = {
     // zone (for example 'Asia/Tokyo') shows that zone's time and date instead.
     clockTimezone: '',
 
+    // Name used by the greeting heading above the search bar. A browser page
+    // cannot read the desktop's user name, so this stays empty until it is typed
+    // in the settings panel; the greeting then simply drops the name.
+    userName: '',
+
+    // Web search engine used by the top search bar. The bar supplies the picker;
+    // unknown saved values fall back to Google without breaking the page.
+    searchEngine: 'google',
+
     // Day phases (2026-09-26): make sky colour and light direction follow the
     // real clock. **On by default** (user decision) — it agrees with the clock in
     // the pond (at 22:07 the water really does look like night). Turn it off in

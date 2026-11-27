@@ -25,6 +25,8 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
 - **Weather** — clear or rain, with a slow transition and rain rings on the water.
 - **Interactive** — cursor ripples, shy fish that avoid the pointer, click to feed.
 - **Clock** — an optional time/date line submerged in the top-right corner.
+- **Web search** — a liquid-glass bar at the top centre with a logo-only picker
+  for Google, Bing, DuckDuckGo and Yahoo. The choice is remembered between visits.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. Values are saved in the
   browser's `localStorage` and survive reloads.
@@ -290,7 +292,7 @@ src/
   render/             renderer, background, water surface, caustics, ripples
   platform/           host property bridge (Wallpaper Engine / Lively) + desktop bridge
   storage/            localStorage settings and repository
-  ui/                 settings panel and overlay
+  ui/                 settings panel, search bar and overlay
 tools/                bundle + offline sprite baking scripts
 ```
 
@@ -317,3 +319,9 @@ The design notes that used to live in the source comments — why the light is
 modulated instead of displaced, why ripples scale with radius, why the weather grade
 is composited into a single pass — are now written in English next to the code that
 implements them.
+
+## Credits
+
+The original pond design is by **Rezaye Rabbi (RzX)**, released under the MIT License
+(Copyright (c) 2026 Rezaye Rabbi (RzX)). The full license text is in the
+[`CREDITS`](CREDITS) file.
