@@ -2907,7 +2907,7 @@
     style.id = "koi-greeting-style";
     style.textContent = CSS3;
     document.head.appendChild(style);
-    const el = document.createElement("h1");
+    const el = document.createElement("p");
     el.id = "koi-greeting";
     el.style.fontFamily = clock.font || "";
     el.style.color = clock.color || "";

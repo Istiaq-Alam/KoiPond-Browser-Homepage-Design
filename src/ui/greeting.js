@@ -23,6 +23,12 @@ import { ensureTopStack, releaseTopStack } from './top-stack.js';
  * draws just behind its glyphs (clock.js), so the heading looks like it
  * belongs to the water rather than floating on top of it.
  *
+ * ── Why a <p> and not the page's <h1> ──
+ * index.html carries the document's single, static <h1> (visually hidden: the page
+ * is canvas). "Good morning, <name>" is a greeting, not the page's topic, and it
+ * changes every few minutes — an h1 that a search engine reads as "Sweet dreams,
+ * Spyder" is worse than none. It only looks like a heading.
+ *
  * ── Two lines ──
  * Long phrases ("The pond is quiet tonight, <name>") break onto a second line
  * instead of being cut off: the box is capped at ~24 characters, so short
@@ -106,7 +112,7 @@ export function createGreeting({ config }) {
     style.textContent = CSS;
     document.head.appendChild(style);
 
-    const el = document.createElement('h1');
+    const el = document.createElement('p');
     el.id = 'koi-greeting';
     // Read the clock's look rather than copying hex values, so a theme change
     // reaches both the heading and the clock at once.
