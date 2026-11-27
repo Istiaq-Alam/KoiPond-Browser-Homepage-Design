@@ -190,12 +190,30 @@ export function createGreeting({ config }) {
         setName(settings && typeof settings.userName === 'string' ? settings.userName : '');
     });
 
+    /* ── A name saved in THIS window ──
+     * The storage event only fires in other windows, so a name typed into the
+     * gear panel — or entered in the first-run welcome — never reached the
+     * heading until a reload. Both call applyUserProperties(), the entry point
+     * that writes `config`; wrapping it (exactly as settings-panel.js does)
+     * keeps the visible greeting in step the moment the name is saved. */
+    const host = window.wallpaperPropertyListener;
+    const prevApply = host && host.applyUserProperties;
+    if (prevApply) {
+        host.applyUserProperties = function (props) {
+            prevApply(props);
+            if (props && props.userName && typeof props.userName.value === 'string') {
+                setName(props.userName.value);
+            }
+        };
+    }
+
     /* Tabs in the background do not need to repaint; one refresh on return is
      * enough to correct a phrase that went stale while the page was hidden. */
     function onVisible() { if (!document.hidden) render(true); }
     document.addEventListener('visibilitychange', onVisible);
 
     function dispose() {
+        if (prevApply) host.applyUserProperties = prevApply;
         window.clearInterval(ticking);
         offStorage();
         document.removeEventListener('visibilitychange', onVisible);

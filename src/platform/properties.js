@@ -21,6 +21,11 @@ function canonicalTimeZone(value) {
 
 export function attachProperties(config, syncKois) {
     const previous = window.wallpaperPropertyListener, previousLively = window.livelyPropertyListener;
+    /* A desktop host is exactly the thing that injects a property listener before
+     * our scripts load. The first-run welcome asks this before putting a modal on
+     * screen: over Wallpaper Engine / Lively the page is the background, and a
+     * modal over the user's icons would be a bug. */
+    window.__koiHosted = !!(previous && typeof previous.applyUserProperties === 'function');
     const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3], clockFormat: [0, 1] };
     const applyUserProperties = properties => {
         for (const [key, property] of Object.entries(properties || {})) {

@@ -33,6 +33,7 @@ import { attachProperties } from './platform/properties.js';
 import { createSettingsPanel } from './ui/settings-panel.js';
 import { createGreeting } from './ui/greeting.js';
 import { createSearchBar } from './ui/search-bar.js';
+import { createFirstRun } from './ui/first-run.js';
 import { registerBuiltins } from './builtins.js';
 
 export function createPondApp(canvas) {
@@ -87,7 +88,10 @@ export function createPondApp(canvas) {
         createGreeting({ config }),
         // A real DOM search bar above the canvas keeps text crisp and keyboard
         // support native; its engine choice is saved with the other settings.
-        createSearchBar({ config })
+        createSearchBar({ config }),
+        // Last, so the greeting it animates already exists: asks for a name once,
+        // then retracts like a ripple and leaves the pond with a named greeting.
+        createFirstRun({ config })
     ];
     const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment });
     const loop = createLoop({

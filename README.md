@@ -1,4 +1,4 @@
-# 摸鱼 (Mō Yú) — Koi Pond Browser Homepage
+# Koi Pond Browser Homepage
 
 A quiet koi pond you can put on your browser's home page. It keeps moving while you
 do something else.
