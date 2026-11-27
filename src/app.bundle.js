@@ -322,6 +322,10 @@
     // Time zone for the clock: '' follows the desktop's local time; any IANA
     // zone (for example 'Asia/Tokyo') shows that zone's time and date instead.
     clockTimezone: "",
+    // Name used by the greeting heading above the search bar. A browser page
+    // cannot read the desktop's user name, so this stays empty until it is typed
+    // in the settings panel; the greeting then simply drops the name.
+    userName: "",
     // Web search engine used by the top search bar. The bar supplies the picker;
     // unknown saved values fall back to Google without breaking the page.
     searchEngine: "google",
@@ -2548,6 +2552,7 @@
     );
   })();
   var FIELDS = [
+    { key: "userName", type: "text", label: "Your Name", placeholder: "Shown in the greeting" },
     { key: "showClock", type: "bool", label: "Show Clock" },
     { key: "clockFormat", type: "select", label: "Clock Format", options: [{ value: 1, label: "24-hour (13:30)" }, { value: 0, label: "12-hour (1:30 PM)" }] },
     { key: "clockTimezone", type: "select", valueType: "string", label: "Clock Time Zone", options: TIMEZONE_OPTIONS },
@@ -2600,6 +2605,12 @@
 #koi-settings-panel label.title { display: block; color: var(--koi-dim, #b4c0a9); margin-bottom: 4px; font-size: 12px; }
 #koi-settings-panel .row.bool label.title { margin-bottom: 0; }
 #koi-settings-panel input[type=range] { width: 100%; accent-color: var(--koi-accent, #d88796); }
+#koi-settings-panel input[type=text] {
+    width: 100%; box-sizing: border-box; background: var(--koi-panel, rgba(232,223,199,0.11));
+    color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
+    border-radius: 5px; padding: 4px 6px; font: inherit;
+}
+#koi-settings-panel input[type=text]::placeholder { color: var(--koi-dim, #b4c0a9); }
 #koi-settings-panel select {
     width: 100%; background: var(--koi-panel, rgba(232,223,199,0.11));
     color: var(--koi-ink, #f1efdf); border: 1px solid var(--koi-line, rgba(227,222,196,0.26));
@@ -2676,6 +2687,13 @@
         input.step = spec.step;
         row.appendChild(lab);
         row.appendChild(input);
+      } else if (spec.type === "text") {
+        input = document.createElement("input");
+        input.type = "text";
+        input.placeholder = spec.placeholder || "";
+        input.autocomplete = "off";
+        row.appendChild(lab);
+        row.appendChild(input);
       } else {
         input = document.createElement("select");
         spec.options.forEach((o) => {
@@ -2690,7 +2708,7 @@
       panel.appendChild(row);
       controls[configKey] = { input, spec };
       function commit() {
-        let v = spec.type === "bool" ? input.checked : spec.type === "select" && spec.valueType === "string" ? input.value : Number(input.value);
+        let v = spec.type === "bool" ? input.checked : spec.type === "text" ? input.value : spec.type === "select" && spec.valueType === "string" ? input.value : Number(input.value);
         writeSettings({ [configKey]: v });
         if (window.wallpaperPropertyListener) {
           window.wallpaperPropertyListener.applyUserProperties({ [configKey]: { value: v } });
@@ -2765,6 +2783,207 @@
     return dispose;
   }
 
+  // src/ui/top-stack.js
+  var CSS2 = `
+#koi-top-stack {
+    position: fixed;
+    top: clamp(12px, 3.6vh, 34px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(10px, 1.6vh, 16px);
+    width: min(620px, 52vw);
+    box-sizing: border-box;
+    pointer-events: none;   /* the column itself must not eat pond clicks */
+}
+#koi-top-stack > * { pointer-events: auto; }
+
+/* Below the clock: phones, small/medium windows, and square-ish or portrait
+   windows where a centred bar would reach under the clock's date line. */
+@media (max-width: 1100px), (min-width: 721px) and (max-aspect-ratio: 14 / 9) {
+    #koi-top-stack {
+        top: calc(10.5vh + 12.7vmin + 10px);
+        gap: 8px;
+        width: min(620px, calc(100vw - 24px));
+    }
+}
+@media (max-width: 380px) {
+    #koi-top-stack { width: calc(100vw - 16px); }
+}
+/* Short, wide windows keep the top placement, so the column starts higher. */
+@media (max-height: 560px) and (min-width: 1101px) {
+    #koi-top-stack { top: 8px; gap: 8px; }
+}
+`;
+  function ensureTopStack() {
+    if (typeof document === "undefined") return null;
+    const existing = document.getElementById("koi-top-stack");
+    if (existing) return existing;
+    const style = document.createElement("style");
+    style.id = "koi-top-stack-style";
+    style.textContent = CSS2;
+    document.head.appendChild(style);
+    const stack = document.createElement("div");
+    stack.id = "koi-top-stack";
+    document.body.appendChild(stack);
+    return stack;
+  }
+  function releaseTopStack() {
+    if (typeof document === "undefined") return;
+    const stack = document.getElementById("koi-top-stack");
+    if (stack && stack.children.length === 0) stack.remove();
+    const style = document.getElementById("koi-top-stack-style");
+    if (style && !document.getElementById("koi-top-stack")) style.remove();
+  }
+
+  // src/ui/greeting.js
+  var PHRASES = {
+    morning: [
+      "Good morning",
+      "Rise and shine",
+      "Morning, the koi are awake",
+      "A fresh start"
+    ],
+    afternoon: [
+      "Good afternoon",
+      "How do you do",
+      "Hello again",
+      "Hope your day is going well"
+    ],
+    evening: [
+      "Good evening",
+      "Welcome home",
+      "How was your day",
+      "Time to slow down"
+    ],
+    night: [
+      "Good night",
+      "Still up",
+      "Sweet dreams",
+      "The pond is quiet tonight"
+    ]
+  };
+  function bandOf(hour) {
+    if (hour >= 5 && hour < 12) return "morning";
+    if (hour >= 12 && hour < 17) return "afternoon";
+    if (hour >= 17 && hour < 21) return "evening";
+    return "night";
+  }
+  var ROTATE_MS = 3 * 60 * 1e3;
+  var TICK_MS = 60 * 1e3;
+  var CSS3 = `
+#koi-greeting {
+    margin: 0;
+    max-width: 100%;
+    font-weight: 600;
+    font-size: clamp(17px, 4.2vmin, 40px);
+    line-height: 1.18;
+    letter-spacing: 0.015em;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+@media (max-width: 720px) {
+    #koi-greeting { font-size: clamp(15px, 5.2vmin, 24px); }
+}
+`;
+  function createGreeting({ config }) {
+    if (typeof document === "undefined") return () => {
+    };
+    if (window.__koiGreeting) return window.__koiGreeting.dispose;
+    const clock = THEME.clock || {};
+    const style = document.createElement("style");
+    style.id = "koi-greeting-style";
+    style.textContent = CSS3;
+    document.head.appendChild(style);
+    const el = document.createElement("h1");
+    el.id = "koi-greeting";
+    el.style.fontFamily = clock.font || "";
+    el.style.color = clock.color || "";
+    const stack = ensureTopStack() || document.body;
+    stack.insertBefore(el, stack.firstChild);
+    let name = typeof config.userName === "string" ? config.userName.trim() : "";
+    let band = "";
+    let phrase = "";
+    let lastRotate = 0;
+    let ticking = null;
+    const nowHour = () => {
+      const d = /* @__PURE__ */ new Date();
+      return d.getHours() + d.getMinutes() / 60;
+    };
+    function pick(nextBand) {
+      const list = PHRASES[nextBand] || PHRASES.morning;
+      let choice = list[Math.floor(Math.random() * list.length)];
+      if (list.length > 1 && choice === phrase) {
+        choice = list[(list.indexOf(choice) + 1) % list.length];
+      }
+      phrase = choice;
+      lastRotate = Date.now();
+    }
+    function applyShadow() {
+      var _a;
+      const short = Math.min(window.innerWidth, window.innerHeight);
+      const dir = THEME.light && THEME.light.dir || [1, 1];
+      const off = short * (clock.shadowOffset || 0);
+      const blur = short * (clock.shadowBlur || 0);
+      el.style.textShadow = (-dir[0] * off).toFixed(1) + "px " + (-dir[1] * off).toFixed(1) + "px " + blur.toFixed(1) + "px " + (clock.shadow || "rgba(8,34,36,") + ((_a = clock.shadowAlpha) != null ? _a : 0.62) + ")";
+    }
+    function render(rotate) {
+      const hour = nowHour();
+      const nextBand = bandOf(hour);
+      if (nextBand !== band) {
+        band = nextBand;
+        pick(band);
+      } else if (rotate && Date.now() - lastRotate >= ROTATE_MS) {
+        pick(band);
+      }
+      const text = name ? phrase + ", " + name : phrase;
+      if (el.textContent !== text) el.textContent = text;
+      applyShadow();
+    }
+    render(false);
+    ticking = window.setInterval(() => render(true), TICK_MS);
+    function setName(next) {
+      name = typeof next === "string" ? next.trim() : "";
+      render(false);
+    }
+    const offStorage = onSettingsChange((settings) => {
+      setName(settings && typeof settings.userName === "string" ? settings.userName : "");
+    });
+    function onVisible() {
+      if (!document.hidden) render(true);
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    function dispose() {
+      window.clearInterval(ticking);
+      offStorage();
+      document.removeEventListener("visibilitychange", onVisible);
+      el.remove();
+      style.remove();
+      releaseTopStack();
+      delete window.__koiGreeting;
+    }
+    window.__koiGreeting = {
+      element: el,
+      set name(value) {
+        setName(value);
+      },
+      get name() {
+        return name;
+      },
+      refresh: () => render(false),
+      dispose
+    };
+    return dispose;
+  }
+
   // src/ui/search-bar.js
   var GOOGLE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.44a5.51 5.51 0 0 1-2.39 3.62v3h3.86c2.26-2.08 3.58-5.14 3.58-8.86z"/><path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.95-2.9l-3.86-3c-1.08.72-2.45 1.16-4.09 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.27 14.3a7.2 7.2 0 0 1 0-4.6V6.61H1.29a12 12 0 0 0 0 10.78l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/></svg>';
   var BING_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#0078D4" aria-hidden="true" focusable="false"><path d="m5.71 3l3.593 1.264v12.645l5.061-2.919l-2.48-1.165l-1.566-3.897l7.974 2.802v4.073l-8.984 5.183l-3.595-2z"/></svg>';
@@ -2782,14 +3001,12 @@
   ENGINES.forEach((engine) => {
     ENGINE_MAP[engine.id] = engine;
   });
-  var CSS2 = `
+  var CSS4 = `
 #koi-search {
-    position: fixed;
-    top: clamp(14px, 4.2vh, 42px);
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 12;
-    width: min(620px, 52vw);
+    /* Position belongs to #koi-top-stack, which also holds the greeting above it;
+       the form only owns its own size, so the two cannot drift apart. */
+    position: relative;
+    width: 100%;
     height: 56px;
     display: flex;
     align-items: center;
@@ -2942,7 +3159,7 @@
 .koi-engine-choice svg { width: 22px; height: 22px; display: block; }
 
 @media (max-width: 600px) {
-    #koi-search { top: 10px; width: calc(100vw - 24px); height: 48px; padding: 4px; border-radius: 24px; }
+    #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; min-width: 44px; padding: 0 5px; }
     .koi-engine-icon, .koi-engine-icon svg { width: 21px; height: 21px; }
     #koi-search-input { padding: 0 6px; font-size: 15px; }
@@ -2951,16 +3168,15 @@
     #koi-search-engine-menu { top: calc(100% + 8px); }
 }
 @media (max-width: 380px) {
-    #koi-search { width: calc(100vw - 16px); }
     #koi-search-input { font-size: 14px; }
     .koi-search-divider { display: none; }
 }
 @media (max-height: 620px) {
-    #koi-search { top: 10px; height: 48px; padding: 4px; border-radius: 24px; }
+    #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; }
 }
 @media (max-height: 560px) {
-    #koi-search { top: 6px; height: 42px; }
+    #koi-search { height: 42px; }
     #koi-search-engine-toggle { height: 34px; min-width: 42px; }
     #koi-search-submit { width: 34px; height: 34px; }
     #koi-search-submit svg { width: 17px; height: 17px; }
@@ -2976,7 +3192,7 @@
     if (window.__koiSearchBar) return window.__koiSearchBar.dispose;
     if (typeof applyThemeCssVars === "function") applyThemeCssVars();
     const style = document.createElement("style");
-    style.textContent = CSS2;
+    style.textContent = CSS4;
     document.head.appendChild(style);
     const form = document.createElement("form");
     form.id = "koi-search";
@@ -3040,7 +3256,7 @@
     form.appendChild(divider);
     form.appendChild(input);
     form.appendChild(submit);
-    document.body.appendChild(form);
+    (ensureTopStack() || document.body).appendChild(form);
     function setEngine(id, persist) {
       const engine = ENGINE_MAP[id] || ENGINES[0];
       config.searchEngine = engine.id;
@@ -3129,6 +3345,7 @@
       document.removeEventListener("keydown", onDocumentKey);
       form.remove();
       style.remove();
+      releaseTopStack();
       delete window.__koiSearchBar;
     }
     window.__koiSearchBar = { open: openMenu, close: closeMenu, dispose };
@@ -4700,6 +4917,9 @@
       // Gear + panel on screen: the only way to touch settings when there is no
       // WE/Lively and no standalone app (see src/ui/settings-panel.js).
       createSettingsPanel({ config }),
+      // Greeting heading first: it creates the top-centre column the search bar
+      // then joins, so the heading always sits above the bar.
+      createGreeting({ config }),
       // A real DOM search bar above the canvas keeps text crisp and keyboard
       // support native; its engine choice is saved with the other settings.
       createSearchBar({ config })

@@ -25,6 +25,9 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
 - **Weather** — clear or rain, with a slow transition and rain rings on the water.
 - **Interactive** — cursor ripples, shy fish that avoid the pointer, click to feed.
 - **Clock** — an optional time/date line submerged in the top-right corner.
+- **Greeting** — a heading above the search bar that greets you by name and
+  changes with the time of day ("Good morning", "How was your day"…). Set the
+  name in the settings panel under **Your Name**.
 - **Web search** — a liquid-glass bar at the top centre with a logo-only picker
   for Google, Bing, DuckDuckGo and Yahoo. The choice is remembered between visits.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,

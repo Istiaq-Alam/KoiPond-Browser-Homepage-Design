@@ -7,11 +7,18 @@
  *   drift apart as soon as either one is tuned. One flex column owns the
  *   position, and each child only owns its own height.
  *
- * The pond clock is drawn **on the canvas** at the top-right, so on narrow
- * screens (where the bar spans nearly the full width) the column starts below
- * the clock instead of running into it. The offset is written as the clock's
- * own layout in theme.js: marginY (10.5% of the height) plus the time + gap +
- * date block (0.075 × the short edge × 1.69), plus a small breathing gap.
+ * ── Staying clear of the clock ──
+ * The pond clock is drawn **on the canvas** at the top-right. Its date line
+ * scales with the *short edge* (clock.dateSize), so the clock is only ~20% of
+ * the width on a wide window but ~32% on a square-ish one — which is exactly
+ * where the centred bar would run underneath it.
+ *
+ * So on narrow and square-ish viewports the column starts below the clock:
+ *   top = marginY (10.5% of the height) + the time/gap/date block
+ *         (0.075 × the short edge × 1.69) + a small gap.
+ * Wide windows (the normal desktop case) keep the column at the top, because
+ * the clock is then far enough to the right. The 14/9 aspect threshold is the
+ * measured point where a 620px bar stops reaching the clock's left edge.
  */
 const CSS = `
 #koi-top-stack {
@@ -30,17 +37,20 @@ const CSS = `
 }
 #koi-top-stack > * { pointer-events: auto; }
 
-@media (max-width: 720px) {
+/* Below the clock: phones, small/medium windows, and square-ish or portrait
+   windows where a centred bar would reach under the clock's date line. */
+@media (max-width: 1100px), (min-width: 721px) and (max-aspect-ratio: 14 / 9) {
     #koi-top-stack {
         top: calc(10.5vh + 12.7vmin + 10px);
         gap: 8px;
-        width: calc(100vw - 24px);
+        width: min(620px, calc(100vw - 24px));
     }
 }
 @media (max-width: 380px) {
     #koi-top-stack { width: calc(100vw - 16px); }
 }
-@media (max-height: 560px) and (min-width: 721px) {
+/* Short, wide windows keep the top placement, so the column starts higher. */
+@media (max-height: 560px) and (min-width: 1101px) {
     #koi-top-stack { top: 8px; gap: 8px; }
 }
 `;

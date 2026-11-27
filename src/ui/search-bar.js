@@ -1,4 +1,5 @@
 import { onSettingsChange, writeSettings } from '../storage/settings-store.js';
+import { ensureTopStack, releaseTopStack } from './top-stack.js';
 
 // Logos are inline so the bar works offline, on file://, and without a favicon
 // request. The picker shows these marks only; names live in titles/aria-labels.
@@ -29,12 +30,10 @@ ENGINES.forEach(engine => { ENGINE_MAP[engine.id] = engine; });
 
 const CSS = `
 #koi-search {
-    position: fixed;
-    top: clamp(14px, 4.2vh, 42px);
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 12;
-    width: min(620px, 52vw);
+    /* Position belongs to #koi-top-stack, which also holds the greeting above it;
+       the form only owns its own size, so the two cannot drift apart. */
+    position: relative;
+    width: 100%;
     height: 56px;
     display: flex;
     align-items: center;
@@ -187,7 +186,7 @@ const CSS = `
 .koi-engine-choice svg { width: 22px; height: 22px; display: block; }
 
 @media (max-width: 600px) {
-    #koi-search { top: 10px; width: calc(100vw - 24px); height: 48px; padding: 4px; border-radius: 24px; }
+    #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; min-width: 44px; padding: 0 5px; }
     .koi-engine-icon, .koi-engine-icon svg { width: 21px; height: 21px; }
     #koi-search-input { padding: 0 6px; font-size: 15px; }
@@ -196,16 +195,15 @@ const CSS = `
     #koi-search-engine-menu { top: calc(100% + 8px); }
 }
 @media (max-width: 380px) {
-    #koi-search { width: calc(100vw - 16px); }
     #koi-search-input { font-size: 14px; }
     .koi-search-divider { display: none; }
 }
 @media (max-height: 620px) {
-    #koi-search { top: 10px; height: 48px; padding: 4px; border-radius: 24px; }
+    #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; }
 }
 @media (max-height: 560px) {
-    #koi-search { top: 6px; height: 42px; }
+    #koi-search { height: 42px; }
     #koi-search-engine-toggle { height: 34px; min-width: 42px; }
     #koi-search-submit { width: 34px; height: 34px; }
     #koi-search-submit svg { width: 17px; height: 17px; }
@@ -297,7 +295,8 @@ export function createSearchBar({ config }) {
     form.appendChild(divider);
     form.appendChild(input);
     form.appendChild(submit);
-    document.body.appendChild(form);
+    // Above the canvas but below the greeting: one column keeps the spacing stable.
+    (ensureTopStack() || document.body).appendChild(form);
 
     function setEngine(id, persist) {
         const engine = ENGINE_MAP[id] || ENGINES[0];
@@ -393,6 +392,7 @@ export function createSearchBar({ config }) {
         document.removeEventListener('keydown', onDocumentKey);
         form.remove();
         style.remove();
+        releaseTopStack();
         delete window.__koiSearchBar;
     }
     window.__koiSearchBar = { open: openMenu, close: closeMenu, dispose };

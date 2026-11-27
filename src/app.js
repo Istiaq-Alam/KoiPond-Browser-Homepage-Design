@@ -31,6 +31,7 @@ import { attachBrowserInput } from './input/browser-input.js';
 import { attachDesktopBridge } from './platform/desktop-bridge.js';
 import { attachProperties } from './platform/properties.js';
 import { createSettingsPanel } from './ui/settings-panel.js';
+import { createGreeting } from './ui/greeting.js';
 import { createSearchBar } from './ui/search-bar.js';
 import { registerBuiltins } from './builtins.js';
 
@@ -81,6 +82,9 @@ export function createPondApp(canvas) {
         // Gear + panel on screen: the only way to touch settings when there is no
         // WE/Lively and no standalone app (see src/ui/settings-panel.js).
         createSettingsPanel({ config }),
+        // Greeting heading first: it creates the top-centre column the search bar
+        // then joins, so the heading always sits above the bar.
+        createGreeting({ config }),
         // A real DOM search bar above the canvas keeps text crisp and keyboard
         // support native; its engine choice is saved with the other settings.
         createSearchBar({ config })
