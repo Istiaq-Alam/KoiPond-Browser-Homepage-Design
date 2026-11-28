@@ -3507,12 +3507,23 @@
     });
     return sites;
   }
+  function cachedFaviconSource(url) {
+    try {
+      const root = typeof globalThis === "undefined" ? null : globalThis;
+      const runtime = root && root.chrome && root.chrome.runtime;
+      if (runtime && typeof runtime.getURL === "function") {
+        return runtime.getURL("/_favicon/?pageUrl=" + encodeURIComponent(url) + "&size=64");
+      }
+    } catch (e) {
+    }
+    return "";
+  }
   function siteFaviconSources(url) {
     try {
       const parsed = new URL(url);
-      const sources = [parsed.origin + "/favicon.ico"];
+      const sources = [cachedFaviconSource(url), parsed.origin + "/favicon.ico"];
       if (parsed.protocol === "http:") sources.push("https://" + parsed.host + "/favicon.ico");
-      return sources;
+      return sources.filter((source, index) => source && sources.indexOf(source) === index);
     } catch (e) {
       return [];
     }

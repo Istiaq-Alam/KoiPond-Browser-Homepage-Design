@@ -83,8 +83,9 @@ extensions, so the recent-sites row stays hidden there.
 - Shortcuts default to YouTube, Gmail, Drive, Gemini and Google Meet. Use the `+`
   tile to add a site, hover a tile to remove it, and drag to reorder.
 - Under the shortcuts, the recent row shows up to six sites from the last seven
-  days, one per site, newest first. Sites that are already shortcuts are
-  skipped. If history is unavailable or empty, the row is hidden.
+  days, one per site, newest first, using each site's cached browser favicon.
+  Sites that are already shortcuts are skipped. If history is unavailable or
+  empty, the row is hidden.
 - The search engine picker (Google, Bing, DuckDuckGo, Yahoo) opens as a vertical
   menu beside the search bar.
 
@@ -141,8 +142,10 @@ web page — only in the extension. If Chrome did not get the history permission
 remove and re-add the extension and accept it.
 
 **Some recent icons are letters**
-The site did not serve `/favicon.ico` (or it was blocked). The coloured initial
-is the intentional fallback; the link still works.
+Chrome had no cached favicon for that visit and the site did not serve
+`/favicon.ico` (or it was blocked). The coloured initial is the intentional
+fallback; the link still works. Reload the extension after updating so the
+`favicon` permission is active.
 
 **Search asks for a different engine**
 Click the engine logo on the left of the search bar and choose one from the
@@ -152,8 +155,11 @@ vertical menu. The choice is remembered.
 
 - **Browsing history** is read with the `history` permission only to build the
   recent-sites row. It is never stored, logged, or sent to a server.
+- **Recent-site favicons** use Chromium's cached favicon API with the `favicon`
+  permission, then the site's own `/favicon.ico`; no history URL is sent to a
+  third-party favicon service.
 - **Custom shortcut favicons** use Google's favicon service; only the hostname
-  is sent. Recent-site favicons come from the site's own `/favicon.ico`.
+  is sent.
 - **Settings** (name, shortcuts, engine, pond options) are stored locally in the
   extension's `localStorage`.
 - No analytics, accounts, ads or remote code.
@@ -219,9 +225,9 @@ to offer the one-click store install instead of the unpacked instructions.
    - summary and detailed description;
    - at least one 1280×800 or 640×400 screenshot; a small promo tile is optional;
    - category **Tools** or **Productivity**, language English.
-6. Complete the privacy practices form. Declare the `history` permission as
-   used locally for the recent-sites row, and state that no data is collected,
-   sold or transmitted.
+6. Complete the privacy practices form. Declare the `history` and `favicon`
+   permissions as used locally for the recent-sites row, and state that no data
+   is collected, sold or transmitted.
 7. Submit for review. After approval, copy the store URL into
    `EXTENSION_STORE_URL` so the installer offers a one-click install.
 8. For updates, upload a new zip with a higher version; Google reviews updates

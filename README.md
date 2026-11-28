@@ -155,9 +155,9 @@ network requests are site favicons for shortcuts and the extension's recent row.
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
   `+` tile, drag tiles to reorder them, and custom links use the site's favicon
   with a coloured initial as the offline fallback. In the extension, a second row
-  shows up to six sites from the last week of browsing history; sites already in
-  the shortcuts are skipped. The plain page hides that row because browsers do
-  not expose history to websites.
+  shows up to six sites from the last week of browsing history, using each
+  site's cached browser favicon; sites already in the shortcuts are skipped. The
+  plain page hides that row because browsers do not expose history to websites.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. The extension toolbar
   icon and the extension Options page open the same customizer. Values are saved
@@ -385,9 +385,9 @@ python3 tools/build-extension.py
    zip root; the build already lays it out that way.
 4. Fill in the listing: name **KoiPond-Browser-Homepage**, summary, detailed
    description, at least one 1280×800 or 640×400 screenshot, and the category.
-5. Complete the privacy practices form. Declare the `history` permission as
-   local-only for the recent-sites row and say that no data is collected, sold
-   or transmitted.
+5. Complete the privacy practices form. Declare the `history` and `favicon`
+   permissions as local-only for the recent-sites row and say that no data is
+   collected, sold or transmitted.
 6. Submit for review. After approval, put the store URL in
    `EXTENSION_STORE_URL` in `install_homepage.py` so the installer can offer a
    one-click install.

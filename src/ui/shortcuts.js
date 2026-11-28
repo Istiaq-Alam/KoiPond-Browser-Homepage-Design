@@ -10,11 +10,11 @@ import { ensureTopStack, releaseTopStack } from './top-stack.js';
  * second navigation bar. The name still exists as title / aria-label, so hover
  * and screen readers get it without spending pixels on it.
  *
- * ── Why inline SVG and letter tiles ──
- * The page is deliberately offline (file://, Wallpaper Engine, extension). A
- * favicon service would be one network request per shortcut and a blank tile
- * when there is no connection, so the five defaults ship as inline marks and a
- * user-added link gets a coloured initial derived from its address.
+ * ── Why inline SVG, cached favicons and letter tiles ──
+ * The page is deliberately offline (file://, Wallpaper Engine, extension), so
+ * the five defaults ship as inline marks. Custom links try the favicon service
+ * and recent history tries the browser's cached favicon first; a coloured
+ * initial derived from the address remains the fallback when both fail.
  *
  * ── Where it lives ──
  * Appended to the top stack, so it sits exactly one gap under the search bar
@@ -182,13 +182,28 @@ function recentFromHistory(list) {
     return sites;
 }
 
-/** The site's own icon, never a third-party favicon lookup for history. */
+/** Chromium's cached favicon for a visited URL, if this is the extension. */
+function cachedFaviconSource(url) {
+    try {
+        const root = typeof globalThis === 'undefined' ? null : globalThis;
+        const runtime = root && root.chrome && root.chrome.runtime;
+        if (runtime && typeof runtime.getURL === 'function') {
+            return runtime.getURL('/_favicon/?pageUrl=' + encodeURIComponent(url) + '&size=64');
+        }
+    } catch (e) { /* not an extension context */ }
+    return '';
+}
+
+/**
+ * History icons come from the browser's own cache first, then the site's
+ * /favicon.ico. Nothing about the visit is sent to a third-party service.
+ */
 function siteFaviconSources(url) {
     try {
         const parsed = new URL(url);
-        const sources = [parsed.origin + '/favicon.ico'];
+        const sources = [cachedFaviconSource(url), parsed.origin + '/favicon.ico'];
         if (parsed.protocol === 'http:') sources.push('https://' + parsed.host + '/favicon.ico');
-        return sources;
+        return sources.filter((source, index) => source && sources.indexOf(source) === index);
     } catch (e) {
         return [];
     }
