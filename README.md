@@ -30,6 +30,9 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
   name in the settings panel under **Your Name**.
 - **Web search** — a liquid-glass bar at the top centre with a logo-only picker
   for Google, Bing, DuckDuckGo and Yahoo. The choice is remembered between visits.
+- **Shortcuts** — a compact glass dock under the search bar with icon-only links
+  (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
+  `+` tile; they are saved with the other settings.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. Values are saved in the
   browser's `localStorage` and survive reloads.
