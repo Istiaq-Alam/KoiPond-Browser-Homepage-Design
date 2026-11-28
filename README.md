@@ -15,7 +15,7 @@ removes its temporary copy.
 ### macOS or Linux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --extension
+curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --extension
 ```
 
 ### Windows
@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepag
 Open **Windows PowerShell** and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -OutFile "$env:TEMP\koi-install.py"; py -3 "$env:TEMP\koi-install.py" --extension
+irm https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -OutFile "$env:TEMP\koi-install.py"; py -3 "$env:TEMP\koi-install.py" --extension
 ```
 
 If the `py` launcher is not installed, use `python` instead of `py -3`.
@@ -49,12 +49,14 @@ extension from the committed bundle, and stages it in a stable folder:
 
 Chrome will ask to read your browsing history. It is used only for the
 recent-sites row; nothing is stored or sent anywhere. Sites already in your
-shortcuts are skipped, and the row hides when history is unavailable.
+shortcuts are skipped, and the row hides when history is unavailable. More
+detail on updates, privacy, Firefox and Safari is in
+[`extension/README.md`](extension/README.md).
 
 To choose between the extension and the local homepage interactively, remove
 `--extension` from the command. The extension is the default. When the Chrome
-Web Store listing is available, the installer opens that listing instead of the
-unpacked steps.
+Web Store listing is available, the installer can open that listing too;
+otherwise use the unpacked steps above.
 
 ### Requirements
 
@@ -62,7 +64,7 @@ unpacked steps.
   `py -3 --version` (Windows). Install it from
   [python.org](https://www.python.org/downloads/) if needed.
 - **Internet access for the first run.** The installer fetches the project from
-  GitHub. Git, Node.js and unzip tools are not required.
+  GitHub. The installer needs no Git, Node.js or unzip tools.
 - **`curl` on macOS/Linux** (preinstalled on macOS and most Linux distributions)
   or **PowerShell** on Windows. On a minimal Linux install without curl, install
   curl first.
@@ -71,8 +73,8 @@ unpacked steps.
 
 ### Manual install from a release package
 
-If you prefer to manage the files yourself, download
-`koi-pond-newtab-<version>.zip` from the
+If you prefer to manage the files yourself and a release has been published,
+download `koi-pond-newtab-<version>.zip` from the
 [Releases page](https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/releases),
 unzip it into a folder you will keep, then use **Load unpacked** (Chrome/Edge) or
 **Load Temporary Add-on…** (Firefox) as described above. The browser loads from
@@ -146,10 +148,10 @@ setup). Run the same installer command for your system and replace
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --homepage
+curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --homepage
 ```
 
-For Windows, use the PowerShell download command above and end it with
+For Windows, use the PowerShell command above but replace `--extension` with
 `--homepage`.
 
 The installer scans for supported browsers, copies the page to a stable folder,
@@ -177,7 +179,7 @@ Download the installer again (or reuse the file in `/tmp`) and replace
 `--extension` with `--uninstall`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --uninstall
+curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --uninstall
 ```
 
 The uninstaller stops the server, removes the install folder when it has the

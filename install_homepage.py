@@ -116,10 +116,22 @@ class C:
     reset = dim = bold = green = gold = blue = red = grey = ""
 
 
+BANNER_ART = (
+    "██╗  ██╗ ██████╗ ██╗    ██████╗  ██████╗ ███╗   ██╗██████╗\n"
+    "██║ ██╔╝██╔═══██╗██║    ██╔══██╗██╔═══██╗████╗  ██║██╔══██╗\n"
+    "█████╔╝ ██║   ██║██║    ██████╔╝██║   ██║██╔██╗ ██║██║  ██║\n"
+    "██╔═██╗ ██║   ██║██║    ██╔═══╝ ██║   ██║██║╚██╗██║██║  ██║\n"
+    "██║  ██╗╚██████╔╝██║    ██║     ╚██████╔╝██║ ╚████║██████╔╝\n"
+    "╚═╝  ╚═╝ ╚═════╝ ╚═╝    ╚═╝      ╚═════╝ ╚═╝  ╚═══╝╚═════╝"
+)
+BANNER_COMPACT = "  ~  K O I   P O N D  ~"
+
+
 def _init_colours():
+    if IS_WIN:
+        _enable_windows_ansi()
     if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
         return
-    _enable_windows_ansi()
     C.reset = "\033[0m"
     C.dim = "\033[2m"
     C.bold = "\033[1m"
@@ -190,49 +202,23 @@ def pad_line(text):
     print("  {0}|{1} {2:<{3}} {0}|{1}".format(C.grey, C.reset, text, width))
 
 
-def lolcat_bin():
-    found = shutil.which("lolcat")
-    if found:
-        return found
-    fallback = "/usr/games/lolcat"
-    return fallback if os.access(fallback, os.X_OK) else None
-
-
 def render_banner():
-    art = ""
-    figlet = shutil.which("figlet")
-    if figlet:
-        font = SCRIPT_DIR / "assets" / "fonts" / "ANSI Shadow.flf"
-        commands = []
-        if font.is_file():
-            commands.append([figlet, "-w", "200", "-f", str(font), "KOI POND"])
-        commands.append([figlet, "-w", "200", "-f", "ANSI Shadow", "KOI POND"])
-        commands.append([figlet, "-w", "200", "KOI POND"])
-        for cmd in commands:
-            try:
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-            except (OSError, subprocess.SubprocessError):
-                continue
-            if result.returncode == 0 and result.stdout.strip():
-                art = result.stdout.rstrip("\n")
-                break
-    if not art:
-        art = "  K O I   P O N D"
-
-    colorizer = lolcat_bin()
-    if colorizer:
-        try:
-            painted = subprocess.run(
-                [colorizer, "-f"], input=art + "\n",
-                capture_output=True, text=True, timeout=5)
-            if painted.returncode == 0 and painted.stdout.strip():
-                art = painted.stdout.rstrip("\n")
-        except (OSError, subprocess.SubprocessError):
-            pass
-
+    # A built-in banner keeps the installer looking the same on every OS and
+    # avoids depending on figlet/lolcat being installed. The compact version is
+    # used for narrow terminals and for redirected output.
+    if not sys.stdout.isatty() or term_cols() < 64:
+        art = BANNER_COMPACT
+    else:
+        art = BANNER_ART
+    lines = art.splitlines()
+    palette = (C.blue, C.blue, C.green, C.green, C.gold, C.gold)
+    if C.reset:
+        lines = ["{0}{1}{2}".format(palette[i % len(palette)], line, C.reset)
+                 for i, line in enumerate(lines)]
+    art = "\n".join(lines)
     print("\n" + art)
     print("\n  {0}A quiet pond for your browser home page{1}\n".format(C.dim, C.reset))
-    return art, art.count("\n") + 1
+    return art, len(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -456,12 +442,18 @@ class Picker:
         self.index = 0
         self._old_term = None
         self._mouse = False
+        self.selected = "\033[7m\033[1m"
+        self.selected_reset = "\033[0m"
 
     # -- terminal plumbing --------------------------------------------------
     def _setup(self):
-        sys.stdout.write("\033[?7l\033[?1049h\033[?25l")
+        # Windows Terminal/conhost support varies; a cleared normal screen is
+        # safer there than the alternate-screen buffer. The menu looks the same.
         if IS_WIN:
+            sys.stdout.write("\033[?7l\033[?25l\033[2J\033[H")
+            sys.stdout.flush()
             return
+        sys.stdout.write("\033[?7l\033[?1049h\033[?25l")
         try:
             import termios
             import tty
@@ -482,7 +474,10 @@ class Picker:
                 self._old_term = None
         except Exception:
             pass
-        sys.stdout.write("\033[?7h\033[?1000l\033[?1002l\033[?1006l\033[?25h\033[?1049l")
+        if IS_WIN:
+            sys.stdout.write("\033[?7h\033[?25h\033[2J\033[H")
+        else:
+            sys.stdout.write("\033[?7h\033[?1000l\033[?1002l\033[?1006l\033[?25h\033[?1049l")
         sys.stdout.flush()
 
     def _getch(self, timeout=None):
@@ -581,7 +576,8 @@ class Picker:
         for i, label in enumerate(self.labels):
             label = label[:width]
             if i == self.index:
-                out.append("  \033[48;5;237m\033[38;5;223m> {0:<{1}}\033[0m".format(label, width))
+                out.append("  {0}> {1:<{2}}{3}".format(
+                    self.selected, label, width, self.selected_reset))
             else:
                 out.append("    " + label)
         sys.stdout.write("\n".join(out) + "\n")
@@ -657,19 +653,6 @@ def check_requirements():
     else:
         warn("curl not found - health checks will use python instead")
 
-    if shutil.which("figlet"):
-        if (SCRIPT_DIR / "assets" / "fonts" / "ANSI Shadow.flf").is_file():
-            ok("figlet + bundled ANSI Shadow font")
-        else:
-            warn("figlet found, ANSI Shadow font missing - using a standard banner")
-    else:
-        warn("figlet not installed - plain banner")
-
-    if lolcat_bin():
-        ok("lolcat available")
-    else:
-        warn("lolcat not installed - uncolored banner")
-
     if IS_WIN:
         ok("Windows: user-level policy registry and login startup need no admin")
     elif is_admin():
@@ -735,9 +718,12 @@ def choose_browser():
         labels = []
         for entry in found:
             suffix = "  (running)" if browser_running(entry["id"], names) else ""
-            labels.append("%-16s %-38s%s" % (
-                SPECS[entry["id"]]["name"],
-                entry["version"].split(" built")[0][:38], suffix))
+            if term_cols() < 64:
+                labels.append("%-16s%s" % (SPECS[entry["id"]]["name"], suffix))
+            else:
+                labels.append("%-16s %-38s%s" % (
+                    SPECS[entry["id"]]["name"],
+                    entry["version"].split(" built")[0][:38], suffix))
         picker = Picker(labels, "Which browser should get the pond?",
                         STATE["banner_art"], STATE["banner_lines"])
         index = picker.run()
@@ -2308,10 +2294,16 @@ def choose_mode():
     elif ARGS.homepage:
         mode = "homepage"
     elif sys.stdin.isatty() and sys.stdout.isatty():
-        labels = [
-            "New Tab extension       recommended for every new tab",
-            "Local homepage          browser homepage + Home button",
-        ]
+        if term_cols() < 64:
+            labels = [
+                "New Tab extension       recommended",
+                "Local homepage          homepage + Home",
+            ]
+        else:
+            labels = [
+                "New Tab extension       recommended for every new tab",
+                "Local homepage          browser homepage + Home button",
+            ]
         picker = Picker(labels, "What should this installer set up?",
                         STATE["banner_art"], STATE["banner_lines"])
         index = picker.run()
@@ -2373,7 +2365,8 @@ def ensure_extension_build():
     note("Using the pre-compiled bundle; Node.js is not required.")
     try:
         result = subprocess.run(
-            [sys.executable, str(builder), "--no-bundle"], cwd=str(SCRIPT_DIR))
+            [sys.executable, str(builder), "--no-bundle", "--no-zip"],
+            cwd=str(SCRIPT_DIR))
     except OSError as exc:
         die("Could not run the extension builder (%s)." % exc)
     if result.returncode != 0 or not (build / "manifest.json").is_file():
@@ -2566,7 +2559,7 @@ def bootstrap_remote_source():
 def main(argv=None):
     global ARGS
     try:
-        sys.stdout.reconfigure(line_buffering=True)
+        sys.stdout.reconfigure(line_buffering=True, errors="replace")
     except (AttributeError, ValueError):
         pass
     _init_colours()
