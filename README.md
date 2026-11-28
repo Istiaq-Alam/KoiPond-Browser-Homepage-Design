@@ -1,292 +1,230 @@
 # Koi Pond Browser Extension
 
-A quiet koi pond you can put on your browser's home page. It keeps moving while you
-do something else.
+A quiet koi pond for your browser's new tab. It keeps moving while you do
+something else.
 
 ![Koi pond extension new tab with search, shortcut icons and recently visited sites](preview.gif)
 
+## Install
+
+The New Tab extension is the main product. You do **not** need to clone the
+repository or download a release zip: the command below downloads only the
+installer, which fetches the current project files, stages the extension, and
+removes its temporary copy.
+
+### macOS or Linux
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --extension
+```
+
+### Windows
+
+Open **Windows PowerShell** and run:
+
+```powershell
+irm https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -OutFile "$env:TEMP\koi-install.py"; py -3 "$env:TEMP\koi-install.py" --extension
+```
+
+If the `py` launcher is not installed, use `python` instead of `py -3`.
+
+The installer downloads the current source into a temporary folder, builds the
+extension from the committed bundle, and stages it in a stable folder:
+
+| System | Staged extension |
+| --- | --- |
+| Linux | `~/.local/share/koi-pond-extension` |
+| macOS | `~/Library/Application Support/KoiPondExtension` |
+| Windows | `%LOCALAPPDATA%\KoiPondExtension` |
+
+### Load the extension
+
+- **Chrome, Edge, Brave, Vivaldi, Opera:** open `chrome://extensions` (Edge:
+  `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and
+  choose the staged folder above. Open a new tab with `Ctrl+T` / `Cmd+T`.
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, choose
+  **Load Temporary Add-on…**, and select `manifest.json` in the staged folder.
+  Temporary add-ons disappear when Firefox restarts; use a signed build for a
+  permanent install.
+
+Chrome will ask to read your browsing history. It is used only for the
+recent-sites row; nothing is stored or sent anywhere. Sites already in your
+shortcuts are skipped, and the row hides when history is unavailable.
+
+To choose between the extension and the local homepage interactively, remove
+`--extension` from the command. The extension is the default. When the Chrome
+Web Store listing is available, the installer opens that listing instead of the
+unpacked steps.
+
+### Requirements
+
+- **Python 3.8 or newer.** Check with `python3 --version` (macOS/Linux) or
+  `py -3 --version` (Windows). Install it from
+  [python.org](https://www.python.org/downloads/) if needed.
+- **Internet access for the first run.** The installer fetches the project from
+  GitHub. Git, Node.js and unzip tools are not required.
+- A modern Chromium browser or Firefox. The extension mode needs no administrator
+  rights.
+
+### Manual install from a release package
+
+If you prefer to manage the files yourself, download
+`koi-pond-newtab-<version>.zip` from the
+[Releases page](https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/releases),
+unzip it into a folder you will keep, then use **Load unpacked** (Chrome/Edge) or
+**Load Temporary Add-on…** (Firefox) as described above. The browser loads from
+that folder, so do not delete or move it afterwards.
+
+The zip can also be built locally:
+
+```bash
+python3 tools/build-extension.py
+```
+
+It writes `dist/koi-pond-newtab/` and `dist/koi-pond-newtab-<version>.zip`.
+
 ## What this is
 
-This is an interactive koi pond rendered on a single full-screen canvas.
-The light, colour and falling petals follow your real clock: bright at noon, warm at
-dusk, cool and dim at night. Move the cursor to ripple the water, click to feed the
+An interactive koi pond rendered on a single full-screen canvas. The light,
+colour and falling petals follow your real clock: bright at noon, warm at dusk,
+cool and dim at night. Move the cursor to ripple the water, click to feed the
 koi, and they scatter when you come too close.
 
-It is a static page. No server, build step or account is needed — everything
-(scripts, pond art, light texture, baked leaf/petal sprites and the pre-compiled
-bundle) is inside this folder, so it also works offline. The only optional
+Everything (scripts, pond art, light texture, baked leaf/petal sprites and the
+pre-compiled bundle) is included, so the page works offline. The only optional
 network requests are site favicons for shortcuts and the extension's recent row.
 
 ## Features
 
 - **Real daylight** — light direction, colour and brightness follow your actual
   clock, so the pond matches the time on your desktop.
-- **A pond that keeps happening** — every minute or so a leaf or a petal drifts down
-  on its own; it lands, ripples, startles the fish, and they gather to look at it.
-- **Weather** — clear or rain, with a slow transition and rain rings on the water.
-- **Interactive** — cursor ripples, shy fish that avoid the pointer, click to feed.
-- **Clock** — an optional time/date line submerged in the top-right corner.
+- **A pond that keeps happening** — every minute or so a leaf or a petal drifts
+  down on its own; it lands, ripples, startles the fish, and they gather to look
+  at it.
+- **Weather** — clear or rain, with a slow transition and rain rings on the
+  water.
+- **Interactive** — cursor ripples, shy fish that avoid the pointer, click to
+  feed.
+- **Clock** — an optional time/date line in the top-right corner.
 - **Greeting** — a heading above the search bar that greets you by name and
-  changes with the time of day ("Good morning", "How was your day"…). Set the
-  name in the settings panel under **Your Name**.
-- **Web search** — a liquid-glass bar at the top centre with a logo-only picker
-  for Google, Bing, DuckDuckGo and Yahoo. The choice is remembered between visits.
+  changes with the time of day. Set the name under **Your Name** in settings.
+- **Web search** — a liquid-glass bar at the top centre with a vertical
+  logo-only picker for Google, Bing, DuckDuckGo and Yahoo. The choice is
+  remembered between visits.
 - **Shortcuts** — a compact glass dock under the search bar with icon-only links
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
   `+` tile, drag tiles to reorder them, and custom links use the site's favicon
   with a coloured initial as the offline fallback. In the extension, a second row
-  shows up to six sites from the last week of browsing history (sites already in
-  the shortcuts are skipped). The plain page hides that row because browsers do
-  not expose history to websites. Saved with the other settings.
+  shows up to six sites from the last week of browsing history; sites already in
+  the shortcuts are skipped. The plain page hides that row because browsers do
+  not expose history to websites.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. Values are saved in the
   browser's `localStorage` and survive reloads.
 
-## Requirements
+## Try the page without installing
 
-- A modern browser (Chrome/Chromium, Edge, Firefox, Safari, Brave, Opera…).
-- WebGL2 is used for the GPU caustics/ripple path when available. Without it the
-  page falls back to the Canvas renderer and still works.
-- Nothing else. Opening `index.html` directly from disk is supported on purpose.
-
-## Quick start
-
-1. Download or clone this repository.
-2. Open `index.html` in a browser (double-clicking it is fine).
-3. Click the gear in the bottom-left to adjust the pond, if you want to.
-4. Optional: press `F11` for fullscreen.
-
-## Install the New Tab extension (recommended)
-
-The extension is the primary way to run the pond: it replaces every new tab,
-works offline, needs no local server and installs on Chrome, Edge, Brave,
-Vivaldi, Opera and Firefox.
-
-### From the release package
-
-1. Download `koi-pond-newtab-<version>.zip` from the repository's Releases page
-   (or build it yourself with `python3 tools/build-extension.py`; the zip is in
-   `dist/`).
-2. Unzip it into a folder you will keep, for example `~/KoiPondExtension`. The
-   browser loads the files from this folder, so do not use a temp folder.
-3. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on
-   **Developer mode** in the top-right.
-4. Click **Load unpacked** and select the unzipped folder — the one that directly
-   contains `manifest.json`.
-5. Open a new tab (`Ctrl+T` / `Cmd+T`).
-
-Chrome will ask to read your browsing history. It is used only for the
-recent-sites row; nothing is stored or sent anywhere. Sites that are already
-shortcuts are skipped, and the row hides when history is unavailable.
-
-Firefox: unzip the same package, open
-`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and
-pick `manifest.json`. Temporary add-ons disappear on restart; use the published
-listing or `web-ext sign` for a permanent install. Safari needs the Xcode
-conversion described in [`extension/README.md`](extension/README.md).
-
-Full update, uninstall, troubleshooting and privacy notes are in
-[`extension/README.md`](extension/README.md), which is also included in the
-release zip.
-
-### With the installer
+Open `index.html` directly in a browser, or serve the folder locally:
 
 ```bash
-python3 install_homepage.py --extension
+python3 -m http.server 8000
+# http://localhost:8000/
 ```
 
-It uses the build in `dist/koi-pond-newtab/`, stages a copy in a stable folder
-and prints the load steps. Run `python3 install_homepage.py` without flags to
-choose between the extension and the local homepage (the extension is the
-default). The extension is the main target; the local homepage and
-`install-homepage.sh` below are the fallback for browsers that cannot install a
-new-tab extension.
+This shows the pond, search and shortcuts. The recent-sites row is
+extension-only because a normal web page cannot read browser history.
 
-After publishing, set `EXTENSION_STORE_URL` near the top of
-`install_homepage.py` to the public listing. The installer will then open the
-one-click Chrome Web Store install instead of the unpacked steps.
+## Local homepage (optional)
 
-## One-command installer (Linux, local homepage)
-
-`install-homepage.sh` automates the manual steps in the next section. The Python
-installer does the same with `python3 install_homepage.py --homepage` on Linux,
-macOS and Windows. It scans the machine for supported browsers, lets you pick
-one, copies the page to a stable
-folder, serves it on a loopback-only port, sets the homepage and Home button in that
-browser's own profile settings and points new tabs at the pond. Homepage and Home
-button remain ordinary settings you can change at any time. Chromium-family
-browsers have no user setting for a custom new-tab URL, so the installer adds one
-minimal policy key (`NewTabPageLocation`) for that page only. It deliberately does
-not touch the "on startup" setting, so "open the previous tabs" keeps working.
-Firefox has no new-tab policy; the installer points you at the *New Tab Override*
-extension there.
+Use this mode if you want the pond as a browser homepage or Home button, or if
+you need a non-extension fallback (for example a permanent Firefox or Safari
+setup). Run the same installer command for your system and replace
+`--extension` with `--homepage`:
 
 ```bash
-./install-homepage.sh
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --homepage
 ```
 
-Requirements are `python3`, `curl` and `sudo`. `figlet` and `lolcat` are optional
-and only affect the banner; the ANSI Shadow figlet font is bundled in
-`assets/fonts/`. `sudo` is used for the new-tab policy and to clear policy files
-left by older installer versions. Without `sudo`, the homepage still installs but
-new tabs keep the browser's normal page.
+For Windows, use the PowerShell download command above and end it with
+`--homepage`.
+
+The installer scans for supported browsers, copies the page to a stable folder,
+starts a loopback-only server, and sets the homepage and Home button in the chosen
+browser's profile. It leaves the "On startup" setting alone, so "open the previous
+tabs" keeps working. Quit the browser completely before installing.
+
+| Item | What the installer does |
+| --- | --- |
+| Page copy | Linux: `~/.local/share/koi-pond`; macOS: `~/Library/Application Support/KoiPond`; Windows: `%LOCALAPPDATA%\KoiPond` |
+| Server | `http://127.0.0.1:8787/`, started at login by systemd (Linux), a LaunchAgent (macOS) or a per-user Run key (Windows) |
+| Chromium homepage | Sets `homepage`, `homepage_is_newtabpage` and `browser.show_home_button` in the browser profile |
+| Chromium new tab | Adds only the `NewTabPageLocation` policy key; Chromium has no user setting for a custom new-tab URL |
+| Firefox | Sets `browser.startup.homepage`; Firefox has no new-tab policy, so use *New Tab Override* for new tabs |
+
+On Linux and macOS, the new-tab policy needs administrator access, so the
+installer may ask for `sudo`. Windows writes a per-user registry value and needs
+no admin. A minimal policy may make the browser show a "managed" notice; the
+homepage and most settings remain editable. Firefox new tabs cannot be redirected
+by policy.
+
+### Uninstall the local homepage
+
+Download the installer again (or reuse the file in `/tmp`) and replace
+`--extension` with `--uninstall`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --uninstall
+```
+
+The uninstaller stops the server, removes the install folder when it has the
+installer marker, restores the previous homepage and Home button when they still
+point at the pond, and removes the Koi Pond policy. Restart the browser
+afterwards. The extension is separate: remove it from `chrome://extensions` (or
+`about:debugging` in Firefox), then delete its staged folder.
 
 ### Picker controls
 
-The browser picker opens on the alternate screen. Keyboard, mouse and wheel all
-work:
+The browser picker uses the keyboard and, where the terminal supports it, the
+mouse:
 
 | Input | Action |
 | --- | --- |
 | `Up` / `Down`, `j` / `k`, mouse wheel | Move the highlight |
-| `Enter`, `Space`, left click on a row | Select the browser |
+| `Enter`, `Space`, left click | Select |
 | `q` | Quit without changing anything |
 
-When stdin is not a terminal (CI, piped input) or `--browser` is passed, the
-installer falls back to the numbered prompt.
+When there is no terminal or `--browser` is passed, the installer falls back to a
+numbered prompt. Extension mode does not ask for a browser.
 
-### What it changes
-
-| Item | Location |
-| --- | --- |
-| Page copy | `~/.local/share/koi-pond` |
-| Local server | `http://127.0.0.1:8787/`, started by `~/.config/systemd/user/koi-pond.service` |
-| Chromium-family settings | `<profile>/Preferences`: `homepage`, `homepage_is_newtabpage`, `browser.show_home_button` |
-| Chromium-family new tab | `/etc/<browser>/policies/managed/koi-pond.json`: `NewTabPageLocation` only |
-| Firefox settings | `<profile>/prefs.js`: `browser.startup.homepage` |
-
-Only those keys are written; every other preference, including your "On startup"
-choice, stays as it was. A copy of the file is kept next to it as
-`Preferences.koi-backup` or `prefs.js.koi-backup` so the uninstaller can put the
-previous homepage back. The installer edits the default or most recently used
-profile.
-
-Chrome, Chromium and Edge have no user setting for a custom new-tab URL; the
-supported way is the managed `NewTabPageLocation` policy. The installer writes a
-single-key policy file, so the homepage, Home button and startup setting stay
-editable, but the new-tab URL itself cannot be changed in Settings while the
-installer is in place. Because a policy is present, the browser may show a
-"managed by your organisation" notice on its policy page or menu. Firefox offers no
-new-tab policy at all; use the *New Tab Override* extension there, which the
-installer cannot configure for you.
-
-Quit the browser completely before installing: if it is running, the installer
-leaves the profile untouched and asks you to rerun it. The server binds to
-`127.0.0.1` only and is not exposed to your network. If the port is taken, the
-installer picks the next free one and writes that URL into the profile.
-
-### Uninstall
-
-```bash
-./install-homepage.sh --uninstall
-```
-
-The uninstaller shows a plan and asks for confirmation. It stops the server,
-removes `koi-pond.service` or the background process, deletes the install folder
-(only when its installer marker is present), restores the previous homepage and
-Home button from the backups (only if they still point at the pond — a homepage you
-changed yourself is left alone), and removes the Koi Pond new-tab policy and any
-policy left by an older version. Restart the browser afterwards so the normal new
-tab page returns.
-
-### Common options
+### Installer options
 
 | Option | Meaning |
 | --- | --- |
-| `-b, --browser ID` | Skip the picker (`chromium`, `microsoft-edge`, `firefox`, …) |
+| `--extension` | Stage the New Tab extension (default) |
+| `--homepage` | Install the local homepage and server |
+| `-b, --browser ID` | Skip the picker (`google-chrome`, `chromium`, `microsoft-edge`, `brave`, `vivaldi`, `firefox`) |
 | `-p, --port N` | First port to try (default `8787`) |
-| `-d, --install-dir DIR` | Where to copy the page |
-| `--uninstall` | Remove everything the installer created and restore the homepage |
+| `-d, --install-dir DIR` | Where to copy the local page |
+| `--uninstall` | Remove the local homepage install, server and policies |
 | `--dry-run` | Print every action without changing anything |
-| `-y, --yes` | Skip the confirmation prompts |
-| `-h, --help` | Usage |
+| `-y, --yes` | Skip the final confirmation |
+| `-h, --help` | Show usage |
 
-Re-running the installer updates the page copy and sets the homepage in the chosen
-browser again and refreshes the new-tab policy; other browsers' profiles and
-policies are left alone. It also replaces a broad policy left by an older version
-with the single new-tab key.
+### Manual homepage setup
 
-## Set it as your browser homepage
+If you do not want to run the installer:
 
-### Step 1 — get the page's local URL
-
-The homepage field needs a URL, not a file picker. Copy the full path to
-`index.html` and turn it into a `file://` URL.
-
-On Linux/macOS, from this folder:
-
-```bash
-printf 'file://%s/index.html\n' "$PWD"
-```
-
-On Windows, the URL looks like:
-
-```
-file:///C:/Users/you/Documents/KoiPond-Browser-Homepage-Design/index.html
-```
-
-Example for this checkout:
-
-```
-file:///media/spyder/Secondary-Disk/Github/KoiPond-Browser-Homepage-Design/index.html
-```
-
-Keep the folder where it is afterwards: moving or renaming it breaks the URL and you
-will have to update it in each browser.
-
-### Chrome, Chromium, Edge, Brave, Opera, Vivaldi
-
-1. Open the settings page:
-   - Chrome/Chromium/Brave/Opera/Vivaldi: `chrome://settings/onStartup`
-   - Edge: `edge://settings/startHomeNTP`
-2. Select **Open a specific page or set of pages**.
-3. Choose **Add a new page** and paste the `file://` URL.
-4. Optional, for the Home button: open `chrome://settings/appearance` (Edge:
-   `edge://settings/appearance`), enable **Show home button**, and enter the same
-   URL.
-
-When setting it by hand, these browsers cannot replace the **New Tab page** itself
-without an extension. The startup page and the Home button are native; if you want
-the pond on every new tab, install a new-tab-redirect extension and point it at the
-same URL, or set the `NewTabPageLocation` policy (the installer above does the
-latter with a one-key policy file).
-
-### Firefox
-
-1. Open **Settings → Home and startup**.
-2. Under **Homepage and new windows**, choose **Custom URLs…** and paste the `file://`
-   URL.
-
-This covers startup and new windows. Firefox only allows *Firefox Home* or *Blank
-Page* for new tabs and offers no policy for that page, so the pond cannot be the
-new-tab page there. The installer configures the homepage only — your startup
-setting is untouched — and points at the *New Tab Override* extension for new tabs.
-
-### Safari (macOS)
-
-1. Open **Settings → General**.
-2. Enter the `file://` URL in **Homepage**.
-3. Set **New windows open with** and/or **New tabs open with** to **Homepage**.
-
-### If your browser refuses a `file://` homepage
-
-Some setups do not allow local files as a start page, and Firefox's new tabs cannot
-use one at all. Two alternatives give you a normal `http://` URL:
-
-**Serve the folder locally** (needs the server running when the browser starts):
-
-```bash
-cd /path/to/KoiPond-Browser-Homepage-Design
-python3 -m http.server 8000
-# then use http://localhost:8000/ as the homepage
-```
-
-To start it automatically at login on Linux, add a desktop autostart entry or a
-systemd user service that runs the command above in this folder.
-
-**Host it** on any static host (GitHub Pages works because `index.html` is at the
-repository root). This also gives you one URL that works on every browser and device,
-at the cost of needing a network connection.
+1. Open the page directly with its `file://` URL, or run
+   `python3 -m http.server 8000` in the project folder and use
+   `http://localhost:8000/`.
+2. In Chrome, Edge, Brave or Vivaldi, set the startup page and Home button to
+   that URL. New tabs still need the extension or the `NewTabPageLocation`
+   policy.
+3. In Firefox, set **Homepage and new windows** to the URL. New tabs need
+   *New Tab Override*.
+4. In Safari, set **Settings → General → Homepage** and choose Homepage for new
+   windows or tabs.
 
 ## URL options
 
@@ -321,53 +259,72 @@ defaults** reloads the page and clears them.
 
 ## Troubleshooting
 
-- **Blank page when opened from disk.** `index.html` loads `src/app.bundle.js`, a
-  pre-compiled plain script, because Chromium blocks ES modules over `file://`. If
-  that file is missing (for example after a bad merge), rebuild it:
+- **`python3: command not found` or `py` is missing.** Install Python 3.8+ and
+  reopen the terminal. On Windows, try `python` instead of `py -3`.
+- **The installer cannot download the project.** Check the internet connection or
+  proxy, then rerun the command. The GitHub URL must be reachable.
+- **Chrome still shows its own new tab.** Make sure the extension is enabled,
+  reload it on `chrome://extensions`, and open a new tab. If it was just loaded,
+  the browser may need a restart.
+- **The recent-sites row is empty.** It needs the browsing-history permission and
+  some history for the last seven days. It is intentionally hidden on the plain
+  page and when the extension cannot read history.
+- **Blank page when opened from disk.** `index.html` loads
+  `src/app.bundle.js`, a pre-compiled script. If it is missing, rebuild it:
   `npx --yes esbuild src/app.js --bundle --format=iife --target=es2018 --outfile=src/app.bundle.js`.
-- **Homepage stopped working.** The folder was moved or renamed; regenerate the
-  `file://` URL with the command in Step 1 and update the browser setting.
-- **Heavy CPU/GPU use.** Lower **Number of Koi** and/or switch to Clear weather. The
-  page is intentionally uncapped in a plain browser; in Wallpaper Engine the host's
-  FPS limiter is honoured automatically.
-- **Leaves/petals never appear.** The baked sprites under `assets/idle/` are missing
-  or the path is wrong; the page logs the missing filenames and deliberately does not
-  draw placeholder shapes.
+- **Homepage stopped working.** The install folder was moved or renamed, or the
+  local server is not running. Rerun the homepage installer.
+- **Heavy CPU/GPU use.** Lower **Number of Koi** and/or switch to Clear weather.
+  The page is intentionally uncapped in a normal browser; in Wallpaper Engine
+  the host's FPS limiter is honoured automatically.
+- **Leaves/petals never appear.** The baked sprites under `assets/idle/` are
+  missing. The page logs the missing filenames and deliberately does not draw
+  placeholder shapes.
 
 ## Project layout
 
 ```
-index.html            entry page: canvas, styles, scripts, compiled bundle
-style.css             full-screen layout and loading background
-theme.js              visual tokens: colours, light, water, clock, UI palette
-koishape.js           single source of truth for koi body/fin/eye geometry
-watergl.js            WebGL caustics and ripple generators
-preview.gif           the preview above
-project.json          Wallpaper Engine / Workshop metadata
-assets/               pond background, light texture, baked idle sprites
+index.html              entry page: canvas, styles, scripts, compiled bundle
+style.css               full-screen layout and loading background
+theme.js                visual tokens: colours, light, water, clock, UI palette
+koishape.js             single source of truth for koi body/fin/eye geometry
+watergl.js              WebGL caustics and ripple generators
+preview.gif             the preview above
+project.json            Wallpaper Engine / Workshop metadata
+assets/                 pond background, light texture, baked idle sprites
+install_homepage.py     cross-platform installer (extension or local homepage)
+extension/              manifest, icons and extension-only README
 src/
-  app.js              composition root (wired into src/app.bundle.js)
-  app.bundle.js       compiled IIFE build loaded by index.html
-  builtins.js         list of built-in creatures and features
-  core/               settings, loop, layer table, environment/weather state
-  pond/               fish types, breeds, schools, behaviour, collisions, food
-  features/           clock, feeding, custom fish, weather, idle leaves, day cycle
-  render/             renderer, background, water surface, caustics, ripples
-  platform/           host property bridge (Wallpaper Engine / Lively) + desktop bridge
-  storage/            localStorage settings and repository
-  ui/                 settings panel, search bar and overlay
-tools/                bundle + offline sprite baking scripts
+  app.js                composition root (wired into src/app.bundle.js)
+  app.bundle.js         compiled IIFE build loaded by index.html
+  builtins.js           list of built-in creatures and features
+  core/                 settings, loop, layer table, environment/weather state
+  pond/                 fish types, breeds, schools, behaviour, collisions, food
+  features/             clock, feeding, custom fish, weather, idle leaves, day cycle
+  render/               renderer, background, water surface, caustics, ripples
+  platform/             host property bridge (Wallpaper Engine / Lively) + desktop bridge
+  storage/              localStorage settings and repository
+  ui/                   settings panel, search bar and overlay
+tools/                  bundle, extension build and offline sprite baking scripts
 ```
 
 ## Development
 
-Edit anything under `src/`, then rebuild the bundle that `index.html` actually loads:
+Edit anything under `src/`, then rebuild the bundle that `index.html` actually
+loads:
 
 ```bash
 npx --yes esbuild src/app.js --bundle --format=iife --target=es2018 --outfile=src/app.bundle.js
 ```
 
-Or install esbuild once and use the project script: `npm install esbuild --no-save && node tools/bundle.js`.
+Or install esbuild once and use the project script:
+`npm install esbuild --no-save && node tools/bundle.js`.
+
+Build the release package with:
+
+```bash
+python3 tools/build-extension.py
+```
 
 Idle leaf/petal sprites are pre-processed offline so the page never calls
 `getImageData` on a `file://` image (which Chromium blocks). After changing
@@ -378,13 +335,11 @@ npm install sharp --no-save
 node tools/bake-idle-sprites.js
 ```
 
-The design notes that used to live in the source comments — why the light is
-modulated instead of displaced, why ripples scale with radius, why the weather grade
-is composited into a single pass — are now written in English next to the code that
-implements them.
+The design notes for the light model, ripples, weather grade and renderer passes
+are written next to the code that implements them.
 
 ## Credits
 
-The original pond design is by **Rezaye Rabbi (RzX)**, released under the MIT License
-(Copyright (c) 2026 Rezaye Rabbi (RzX)). The full license text is in the
+The original pond design is by **Rezaye Rabbi (RzX)**, released under the MIT
+License (Copyright (c) 2026 Rezaye Rabbi (RzX)). The full license text is in the
 [`CREDITS`](CREDITS) file.

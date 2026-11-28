@@ -78,6 +78,14 @@ def tree_size(path):
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
 
 
+def shown_path(path):
+    """Relative to the project when possible, absolute otherwise."""
+    try:
+        return path.relative_to(ROOT)
+    except ValueError:
+        return path
+
+
 def tree_files(path):
     return [p for p in path.rglob("*") if p.is_file()]
 
@@ -324,7 +332,7 @@ def main(argv=None):
     validate(package, manifest)
     files = tree_files(package)
     ok("%d files, %s -> %s" % (len(files), human_size(tree_size(package)),
-                               package.relative_to(ROOT) if package.is_relative_to(ROOT) else package))
+                               shown_path(package)))
 
     if args.no_zip:
         say("")
@@ -337,8 +345,7 @@ def main(argv=None):
     say("")
     print("==> Packing the store upload")
     ok("%s (%s, %d files)" % (
-        zip_path.relative_to(ROOT) if zip_path.is_relative_to(ROOT) else zip_path,
-        human_size(zip_path.stat().st_size), count))
+        shown_path(zip_path), human_size(zip_path.stat().st_size), count))
     say("")
     print("  Load unpacked : %s" % package)
     print("  Upload this   : %s" % zip_path)

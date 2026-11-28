@@ -28,6 +28,9 @@ printed at the end.
 
 Usage: python3 install_homepage.py [options]
 
+Run it without a checkout too; the README's one-line command downloads only
+this script, and it fetches the current project files into a temporary folder.
+
 Only the Python 3 standard library is used.
 """
 
@@ -44,11 +47,12 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.request
 import webbrowser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # ---------------------------------------------------------------------------
 # Platform basics
@@ -59,6 +63,16 @@ IS_LINUX = sys.platform.startswith("linux")
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 HOME = Path.home()
+
+# The README's one-line installer downloads this script on its own. When the
+# script is run outside a checkout, fetch the current project files from here.
+REMOTE_REPO = "Istiaq-Alam/KoiPond-Browser-Homepage-Design"
+REMOTE_BRANCH = "main"
+REMOTE_ARCHIVE = os.environ.get(
+    "KOI_SOURCE_ARCHIVE",
+    "https://codeload.github.com/%s/tar.gz/refs/heads/%s"
+    % (REMOTE_REPO, REMOTE_BRANCH),
+)
 
 DEFAULT_PORT = 8787
 SERVE_NAME = "koi-serve.py"
@@ -2356,9 +2370,10 @@ def ensure_extension_build():
     if not builder.is_file():
         die("The extension build is missing and tools/build-extension.py was not found.")
     step("Building the extension")
-    note("The first build may fetch esbuild with npx.")
+    note("Using the pre-compiled bundle; Node.js is not required.")
     try:
-        result = subprocess.run([sys.executable, str(builder)], cwd=str(SCRIPT_DIR))
+        result = subprocess.run(
+            [sys.executable, str(builder), "--no-bundle"], cwd=str(SCRIPT_DIR))
     except OSError as exc:
         die("Could not run the extension builder (%s)." % exc)
     if result.returncode != 0 or not (build / "manifest.json").is_file():
@@ -2472,8 +2487,88 @@ def install_extension():
         note("[dry-run] nothing was changed.")
 
 
+def source_ready():
+    """True when this script sits next to the files an install needs."""
+    required = ("index.html", "style.css", "theme.js", "koishape.js",
+                "watergl.js", "src/app.bundle.js", "extension/manifest.json")
+    return (all((SCRIPT_DIR / name).is_file() for name in required)
+            and (SCRIPT_DIR / "assets").is_dir())
+
+
+def bootstrap_remote_source():
+    """Fetch the project next to a standalone copy of this script, then run it.
+
+    The README command downloads only install_homepage.py. Everything else is
+    fetched here into a temporary folder, used for the install, and removed.
+    """
+    if os.environ.get("KOI_INSTALLER_BOOTSTRAPPED"):
+        die("The downloaded project files are incomplete; try the command again.")
+
+    step("Fetching the latest Koi Pond files")
+    note("No project checkout was found next to this script.")
+    note("Downloading %s (%s) from GitHub." % (REMOTE_REPO, REMOTE_BRANCH))
+    note("You do not need to clone the repository or download a zip yourself.")
+
+    temp_root = Path(tempfile.mkdtemp(prefix="koi-pond-install-"))
+    archive = temp_root / "source.tar.gz"
+    try:
+        try:
+            request = urllib.request.Request(
+                REMOTE_ARCHIVE, headers={"User-Agent": "KoiPondInstaller/1.0"})
+            with urllib.request.urlopen(request, timeout=180) as response, \
+                    archive.open("wb") as handle:
+                shutil.copyfileobj(response, handle, 1024 * 1024)
+        except Exception as exc:
+            die("Could not download the project files (%s). "
+                "Check your internet connection and try again." % exc)
+
+        try:
+            with tarfile.open(archive, "r:gz") as source:
+                for member in source.getmembers():
+                    parts = PurePosixPath(member.name.replace("\\", "/")).parts
+                    if member.name.startswith("/") or ".." in parts:
+                        die("The downloaded archive contains an unsafe path.")
+                try:
+                    source.extractall(temp_root, filter="data")
+                except TypeError:
+                    source.extractall(temp_root)
+        except (tarfile.TarError, OSError) as exc:
+            die("Could not unpack the project files (%s)." % exc)
+
+        project = next((path for path in temp_root.iterdir()
+                        if path.is_dir()
+                        and (path / "install_homepage.py").is_file()), None)
+        if project is None:
+            die("The downloaded archive did not contain the installer.")
+        missing = [name for name in ("index.html", "src/app.bundle.js",
+                                     "extension/manifest.json", "assets")
+                   if not (project / name).exists()]
+        if missing:
+            die("The downloaded project is incomplete (missing %s)."
+                % ", ".join(missing))
+
+        step("Starting the installer")
+        note("Using the temporary copy in %s." % project)
+        sys.stdout.flush()
+        env = os.environ.copy()
+        env["KOI_INSTALLER_BOOTSTRAPPED"] = "1"
+        try:
+            result = subprocess.run(
+                [sys.executable, str(project / "install_homepage.py"),
+                 *sys.argv[1:]], cwd=str(project), env=env)
+        except OSError as exc:
+            die("Could not start the downloaded installer (%s)." % exc)
+        return result.returncode
+    finally:
+        shutil.rmtree(temp_root, ignore_errors=True)
+
+
 def main(argv=None):
     global ARGS
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
     _init_colours()
     ARGS = parse_args(sys.argv[1:] if argv is None else argv)
 
@@ -2484,6 +2579,9 @@ def main(argv=None):
     if ARGS.uninstall:
         uninstall()
         return 0
+
+    if not source_ready():
+        return bootstrap_remote_source()
 
     banner_art, banner_lines = render_banner()
     STATE["banner_art"] = banner_art
