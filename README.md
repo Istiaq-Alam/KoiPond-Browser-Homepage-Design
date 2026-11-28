@@ -3,7 +3,7 @@
 A quiet koi pond you can put on your browser's home page. It keeps moving while you
 do something else.
 
-![Koi pond preview](preview.gif)
+![Koi pond extension new tab with search, shortcut icons and recently visited sites](preview.gif)
 
 ## What this is
 
