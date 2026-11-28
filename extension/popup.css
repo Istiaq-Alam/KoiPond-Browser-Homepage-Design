@@ -1,0 +1,156 @@
+:root {
+    color-scheme: dark;
+    --koi-bg: #0d2726;
+    --koi-panel: rgba(232, 223, 199, 0.11);
+    --koi-raise: rgba(239, 231, 208, 0.10);
+    --koi-line: rgba(227, 222, 196, 0.26);
+    --koi-ink: #f1efdf;
+    --koi-dim: #b4c0a9;
+    --koi-accent: #d88796;
+    --koi-accent-ink: #34252b;
+    --koi-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body {
+    margin: 0;
+    background: var(--koi-bg);
+    color: var(--koi-ink);
+    font: 13px/1.4 var(--koi-font);
+}
+body { width: 360px; min-height: 420px; }
+
+.koi-popup-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 14px 11px;
+    border-bottom: 1px solid var(--koi-line);
+    background:
+        radial-gradient(130% 180% at 10% -40%, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(115deg, rgba(235, 250, 241, 0.08), rgba(7, 32, 33, 0.16));
+}
+.koi-popup-head img { border-radius: 8px; flex: none; }
+.koi-popup-head h1 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.25;
+    color: #f7fbf7;
+}
+.koi-popup-head p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: var(--koi-dim);
+}
+
+#koi-popup-settings { min-height: 0; }
+
+/* The customizer normally floats over the pond; in the popup it is the page.
+   The extra ID in each selector beats the panel's injected stylesheet, which is
+   appended after this file. */
+body #koi-settings-gear { display: none !important; }
+#koi-popup-settings #koi-settings-panel {
+    position: static;
+    width: auto;
+    max-height: 470px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 4px 14px 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    display: block;
+}
+#koi-popup-settings #koi-settings-panel h2 { display: none; }
+#koi-popup-settings #koi-settings-panel .actions { padding-bottom: 2px; }
+
+.koi-popup-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 12px;
+    border-top: 1px solid var(--koi-line);
+}
+.koi-popup-foot a,
+.koi-options-primary,
+.koi-options-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 5px 10px;
+    border: 1px solid var(--koi-line);
+    border-radius: 7px;
+    color: var(--koi-ink);
+    text-decoration: none;
+    font: inherit;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.koi-popup-foot a:first-child,
+.koi-options-primary {
+    border-color: rgba(216, 135, 150, 0.62);
+    background: rgba(216, 135, 150, 0.18);
+    color: #f7fbf7;
+}
+.koi-popup-foot a:hover,
+.koi-options-primary:hover,
+.koi-options-secondary:hover {
+    border-color: var(--koi-accent);
+    background: rgba(216, 135, 150, 0.24);
+}
+.koi-popup-foot a:focus-visible,
+.koi-options-primary:focus-visible,
+.koi-options-secondary:focus-visible {
+    outline: 2px solid var(--koi-accent);
+    outline-offset: 2px;
+}
+
+/* Options page: a quiet card instead of a 360px popup. */
+body.options {
+    width: auto;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+    background:
+        radial-gradient(90% 90% at 20% 0%, rgba(36, 92, 83, 0.45), rgba(13, 39, 38, 0) 65%),
+        var(--koi-bg);
+}
+.koi-options-card {
+    width: min(520px, 100%);
+    overflow: hidden;
+    border: 1px solid var(--koi-line);
+    border-radius: 16px;
+    background: rgba(15, 45, 43, 0.78);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+body.options .koi-popup-head { padding: 22px 24px 18px; }
+body.options .koi-popup-head h1 { font-size: 20px; }
+body.options .koi-popup-head p { font-size: 12px; }
+.koi-options-body { padding: 4px 24px 26px; }
+.koi-options-body h2 {
+    margin: 16px 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--koi-accent);
+}
+.koi-options-body p {
+    margin: 0 0 18px;
+    max-width: 44ch;
+    color: var(--koi-dim);
+    line-height: 1.55;
+}
+.koi-options-primary,
+.koi-options-secondary { margin-right: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .koi-popup-foot a,
+    .koi-options-primary,
+    .koi-options-secondary { transition: none; }
+}

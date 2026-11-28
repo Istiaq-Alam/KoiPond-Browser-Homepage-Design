@@ -7,8 +7,8 @@ derived from the root index.html, the scripts are re-bundled when anything under
 src/ changed, and the pond files are copied from the repository root. That makes
 "edit the design, run this script" enough:
 
-    dist/koi-pond-newtab/                 load with "Load unpacked"
-    dist/koi-pond-newtab-<version>.zip    upload to Chrome / Edge / Firefox
+    dist/koi-pond-browser-homepage/                 load with "Load unpacked"
+    dist/koi-pond-browser-homepage-<version>.zip    upload to Chrome / Edge / Firefox
 
 Usage:
     python3 tools/build-extension.py
@@ -37,15 +37,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "extension"
 DEFAULT_OUTPUT = ROOT / "dist"
-PACKAGE_NAME = "koi-pond-newtab"
+PACKAGE_NAME = "koi-pond-browser-homepage"
 
-EXTENSION_FILES = ("manifest.json", "README.md")
+EXTENSION_FILES = ("manifest.json", "README.md", "popup.html", "popup.css",
+                   "options.html")
 SITE_FILES = ("style.css", "theme.js", "koishape.js", "watergl.js", "CREDITS")
 ASSET_IGNORE = ("og-image.jpg", "fonts")
-PAGE_TITLE = "Koi Pond — New Tab"
+PAGE_TITLE = "KoiPond-Browser-Homepage"
 BUNDLE = ROOT / "src" / "app.bundle.js"
+POPUP_BUNDLE = ROOT / "src" / "popup.bundle.js"
+BUNDLES = (BUNDLE, POPUP_BUNDLE)
+BUNDLE_TARGETS = (("src/app.js", BUNDLE), ("src/popup.js", POPUP_BUNDLE))
 BUNDLE_COMMAND = ("npx --yes esbuild src/app.js --bundle --format=iife "
-                  "--target=es2018 --outfile=src/app.bundle.js")
+                  "--target=es2018 --outfile=src/app.bundle.js && "
+                  "npx --yes esbuild src/popup.js --bundle --format=iife "
+                  "--target=es2018 --outfile=src/popup.bundle.js")
 
 
 def say(text=""):
@@ -110,6 +116,8 @@ def check_source(manifest):
         fail("extension/icons/ is missing its icon files.")
     if not (ROOT / "index.html").is_file():
         fail("index.html is missing from the repository root.")
+    if not (ROOT / "src" / "popup.js").is_file():
+        fail("src/popup.js is missing from the repository root.")
 
     if manifest.get("manifest_version") != 3:
         fail("manifest_version must be 3.")
@@ -130,6 +138,12 @@ def check_source(manifest):
     override = (manifest.get("chrome_url_overrides") or {}).get("newtab")
     if override != "index.html":
         fail("manifest chrome_url_overrides.newtab must point at index.html.")
+    action = manifest.get("action") or {}
+    if action.get("default_popup") != "popup.html":
+        fail("manifest action.default_popup must point at popup.html.")
+    options = manifest.get("options_ui") or {}
+    if options.get("page") != "options.html":
+        fail("manifest options_ui.page must point at options.html.")
 
 
 def check_inline_scripts(package):
@@ -147,11 +161,12 @@ def check_inline_scripts(package):
 
 
 def source_newer_than_bundle():
-    if not BUNDLE.is_file():
+    if not all(path.is_file() for path in BUNDLES):
         return True
-    bundle_time = BUNDLE.stat().st_mtime
+    bundle_time = min(path.stat().st_mtime for path in BUNDLES)
+    bundle_paths = {path.resolve() for path in BUNDLES}
     for path in (ROOT / "src").rglob("*.js"):
-        if path.resolve() == BUNDLE.resolve():
+        if path.resolve() in bundle_paths:
             continue
         try:
             if path.stat().st_mtime > bundle_time:
@@ -162,41 +177,43 @@ def source_newer_than_bundle():
 
 
 def rebuild_bundle():
-    print("==> Bundling the pond scripts")
+    print("==> Bundling the pond and customizer scripts")
     local = ROOT / "node_modules" / ".bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
     if local.is_file():
-        command = [str(local), "src/app.js", "--bundle", "--format=iife",
-                   "--target=es2018", "--outfile=src/app.bundle.js"]
+        base = [str(local)]
     elif shutil.which("npx"):
-        command = [shutil.which("npx"), "--yes", "esbuild", "src/app.js",
-                   "--bundle", "--format=iife", "--target=es2018",
-                   "--outfile=src/app.bundle.js"]
+        base = [shutil.which("npx"), "--yes", "esbuild"]
     else:
         fail("src/ changed but esbuild is not available.\n      " + BUNDLE_COMMAND)
 
-    try:
-        result = subprocess.run(command, cwd=str(ROOT), capture_output=True,
-                                text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError) as exc:
-        fail("Could not run esbuild (%s).\n      %s" % (exc, BUNDLE_COMMAND))
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()
-        fail("esbuild failed:\n%s" % detail[-3000:])
-    if not BUNDLE.is_file():
-        fail("esbuild reported success but src/app.bundle.js is missing.")
-    ok("src/app.bundle.js rebuilt.")
+    for entry, output in BUNDLE_TARGETS:
+        command = base + [entry, "--bundle", "--format=iife",
+                          "--target=es2018", "--outfile=" + str(output)]
+        try:
+            result = subprocess.run(command, cwd=str(ROOT), capture_output=True,
+                                    text=True, timeout=300)
+        except (OSError, subprocess.SubprocessError) as exc:
+            fail("Could not run esbuild (%s).\n      %s" % (exc, BUNDLE_COMMAND))
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            fail("esbuild failed for %s:\n%s" % (entry, detail[-3000:]))
+        if not output.is_file():
+            fail("esbuild reported success but %s is missing." % shown_path(output))
+        ok("%s rebuilt." % shown_path(output))
 
 
 def bundle_if_needed(skip=False):
     print("==> Checking the pond scripts")
     if not source_newer_than_bundle():
-        ok("src/app.bundle.js is up to date.")
+        ok("src/app.bundle.js and src/popup.bundle.js are up to date.")
         return
     if skip:
-        if not BUNDLE.is_file():
-            fail("src/app.bundle.js is missing; rebuild it:\n      " + BUNDLE_COMMAND)
-        warn("src/ is newer than src/app.bundle.js; packaging the old bundle "
-             "because --no-bundle was passed.")
+        missing = [shown_path(path) for path in BUNDLES if not path.is_file()]
+        if missing:
+            fail("Missing bundle(s): %s; rebuild with:\n      %s"
+                 % (", ".join(str(path) for path in missing), BUNDLE_COMMAND))
+        warn("src/ is newer than a bundle; packaging the old bundles because "
+             "--no-bundle was passed.")
         return
     rebuild_bundle()
 
@@ -267,6 +284,7 @@ def stage(output):
 
     (package / "src").mkdir()
     shutil.copy2(BUNDLE, package / "src" / BUNDLE.name)
+    shutil.copy2(POPUP_BUNDLE, package / "popup.js")
 
     assets = ROOT / "assets"
     if not assets.is_dir():
@@ -280,7 +298,8 @@ def validate(package, manifest):
     newtab = (manifest.get("chrome_url_overrides") or {}).get("newtab", "index.html")
     required = {"manifest.json", "index.html", newtab, "shared.js",
                 "style.css", "theme.js", "koishape.js", "watergl.js",
-                "src/app.bundle.js", "assets/pond-background-v7.webp"}
+                "src/app.bundle.js", "popup.html", "popup.css", "popup.js",
+                "options.html", "assets/pond-background-v7.webp"}
     page = (package / "index.html").read_text(encoding="utf-8")
     if PAGE_TITLE not in page:
         fail("The generated new-tab page is missing its title.")

@@ -1,4 +1,4 @@
-# Koi Pond Browser Extension
+# KoiPond-Browser-Homepage
 
 A quiet koi pond for your browser's new tab. It keeps moving while you do
 something else.
@@ -7,10 +7,10 @@ something else.
 
 ## Install
 
-The New Tab extension is the main product. You do **not** need to clone the
-repository or download a release zip: the command below downloads only the
-installer, which fetches the current project files, stages the extension, and
-removes its temporary copy.
+The KoiPond-Browser-Homepage extension is the main product. You do **not** need
+to clone the repository or download a release zip: the command below downloads
+only the installer, which fetches the current project files, stages the
+extension, and removes its temporary copy.
 
 ### macOS or Linux
 
@@ -33,9 +33,9 @@ extension from the committed bundle, and stages it in a stable folder:
 
 | System | Staged extension |
 | --- | --- |
-| Linux | `~/.local/share/koi-pond-extension` |
-| macOS | `~/Library/Application Support/KoiPondExtension` |
-| Windows | `%LOCALAPPDATA%\KoiPondExtension` |
+| Linux | `~/.local/share/koi-pond-browser-homepage` |
+| macOS | `~/Library/Application Support/KoiPond-Browser-Homepage` |
+| Windows | `%LOCALAPPDATA%\KoiPond-Browser-Homepage` |
 
 ### Load the extension
 
@@ -47,16 +47,50 @@ extension from the committed bundle, and stages it in a stable folder:
   Temporary add-ons disappear when Firefox restarts; use a signed build for a
   permanent install.
 
+On Chromium, Edge, Brave and Vivaldi the installer can open the browser with the
+staged extension already loaded (for that browser session), so its card appears
+in the extension panel; close that browser first, since a running instance
+ignores the load flag. Google Chrome 137+ requires one **Load unpacked**
+confirmation for security reasons; the installer opens the panel for that step.
+For a permanent one-click install, publish to the Chrome Web Store as described
+below.
+
 Chrome will ask to read your browsing history. It is used only for the
 recent-sites row; nothing is stored or sent anywhere. Sites already in your
 shortcuts are skipped, and the row hides when history is unavailable. More
 detail on updates, privacy, Firefox and Safari is in
 [`extension/README.md`](extension/README.md).
 
+The extension icon opens the **website customizer** (the same panel as the gear
+in the page's bottom-left). The extension's **Options** page links to it too.
+
 To choose between the extension and the local homepage interactively, remove
 `--extension` from the command. The extension is the default. When the Chrome
 Web Store listing is available, the installer can open that listing too;
 otherwise use the unpacked steps above.
+
+### Uninstall the extension
+
+The installer includes an extension uninstaller that matches the install flow.
+It opens the extension panel, waits while you remove the card, and deletes only
+the folder carrying the installer marker:
+
+If you already have the repository:
+
+```bash
+python3 install_homepage.py --uninstall-extension
+```
+
+Or download the installer and run the same mode without a checkout:
+
+```bash
+curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -o /tmp/koi-install.py && python3 /tmp/koi-install.py --uninstall-extension
+```
+
+On Windows, use the PowerShell download command above and replace
+`--extension` with `--uninstall-extension`. Use `--dry-run` to preview it. If you
+installed manually, remove the card in `chrome://extensions` and delete the
+unzipped folder.
 
 ### Requirements
 
@@ -74,7 +108,7 @@ otherwise use the unpacked steps above.
 ### Manual install from a release package
 
 If you prefer to manage the files yourself and a release has been published,
-download `koi-pond-newtab-<version>.zip` from the
+download `koi-pond-browser-homepage-<version>.zip` from the
 [Releases page](https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/releases),
 unzip it into a folder you will keep, then use **Load unpacked** (Chrome/Edge) or
 **Load Temporary Add-on…** (Firefox) as described above. The browser loads from
@@ -86,7 +120,8 @@ The zip can also be built locally:
 python3 tools/build-extension.py
 ```
 
-It writes `dist/koi-pond-newtab/` and `dist/koi-pond-newtab-<version>.zip`.
+It writes `dist/koi-pond-browser-homepage/` and
+`dist/koi-pond-browser-homepage-<version>.zip`.
 
 ## What this is
 
@@ -124,8 +159,9 @@ network requests are site favicons for shortcuts and the extension's recent row.
   the shortcuts are skipped. The plain page hides that row because browsers do
   not expose history to websites.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
-  size, speed, night dimming, caustics, weather and more. Values are saved in the
-  browser's `localStorage` and survive reloads.
+  size, speed, night dimming, caustics, weather and more. The extension toolbar
+  icon and the extension Options page open the same customizer. Values are saved
+  in the browser's `localStorage` and survive reloads.
 
 ## Try the page without installing
 
@@ -185,8 +221,8 @@ curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/re
 The uninstaller stops the server, removes the install folder when it has the
 installer marker, restores the previous homepage and Home button when they still
 point at the pond, and removes the Koi Pond policy. Restart the browser
-afterwards. The extension is separate: remove it from `chrome://extensions` (or
-`about:debugging` in Firefox), then delete its staged folder.
+afterwards. The extension has its own uninstaller:
+`python3 install_homepage.py --uninstall-extension`.
 
 ### Picker controls
 
@@ -206,12 +242,14 @@ numbered prompt. Extension mode does not ask for a browser.
 
 | Option | Meaning |
 | --- | --- |
-| `--extension` | Stage the New Tab extension (default) |
+| `--extension` | Stage the KoiPond-Browser-Homepage extension (default) |
 | `--homepage` | Install the local homepage and server |
 | `-b, --browser ID` | Skip the picker (`google-chrome`, `chromium`, `microsoft-edge`, `brave`, `vivaldi`, `firefox`) |
 | `-p, --port N` | First port to try (default `8787`) |
 | `-d, --install-dir DIR` | Where to copy the local page |
 | `--uninstall` | Remove the local homepage install, server and policies |
+| `--uninstall-extension` | Remove the staged extension and open the extension panel |
+| `--no-open` | Do not open the browser after staging the extension |
 | `--dry-run` | Print every action without changing anything |
 | `-y, --yes` | Skip the final confirmation |
 | `-h, --help` | Show usage |
@@ -239,10 +277,12 @@ If you do not want to run the installer:
 | `index.html?weather=rain` | Start with rain |
 | `index.html?weather=clear` | Start clear |
 | `index.html?debug` | Expose the app object as `window.__pondDebug` for inspection |
+| `index.html?settings=1` | Open the website customizer immediately |
 
 ## Settings
 
-Open the gear in the bottom-left corner:
+Open the gear in the bottom-left corner, the extension's toolbar icon, or the
+extension's Options page — all three show the same website customizer:
 
 - Show Clock
 - Clock Format: 24-hour (`13:30`) or 12-hour (`1:30 PM`)
@@ -298,10 +338,12 @@ preview.gif             the preview above
 project.json            Wallpaper Engine / Workshop metadata
 assets/                 pond background, light texture, baked idle sprites
 install_homepage.py     cross-platform installer (extension or local homepage)
-extension/              manifest, icons and extension-only README
+extension/              manifest, icons, popup/options pages and extension README
 src/
   app.js                composition root (wired into src/app.bundle.js)
   app.bundle.js         compiled IIFE build loaded by index.html
+  popup.js              extension popup entry (wired into src/popup.bundle.js)
+  popup.bundle.js       compiled customizer loaded by popup.html
   builtins.js           list of built-in creatures and features
   core/                 settings, loop, layer table, environment/weather state
   pond/                 fish types, breeds, schools, behaviour, collisions, food
@@ -315,11 +357,12 @@ tools/                  bundle, extension build and offline sprite baking script
 
 ## Development
 
-Edit anything under `src/`, then rebuild the bundle that `index.html` actually
-loads:
+Edit anything under `src/`, then rebuild the bundles that the page and the
+extension popup actually load:
 
 ```bash
 npx --yes esbuild src/app.js --bundle --format=iife --target=es2018 --outfile=src/app.bundle.js
+npx --yes esbuild src/popup.js --bundle --format=iife --target=es2018 --outfile=src/popup.bundle.js
 ```
 
 Or install esbuild once and use the project script:
@@ -330,6 +373,30 @@ Build the release package with:
 ```bash
 python3 tools/build-extension.py
 ```
+
+## Publish to the Chrome Web Store
+
+1. Create a [Chrome Web Store developer account](https://chrome.google.com/webstore/devconsole)
+   and pay the one-time registration fee.
+2. Bump `"version"` in `extension/manifest.json`, then run
+   `python3 tools/build-extension.py`.
+3. In the developer console choose **New item** and upload
+   `dist/koi-pond-browser-homepage-<version>.zip`. The manifest must be at the
+   zip root; the build already lays it out that way.
+4. Fill in the listing: name **KoiPond-Browser-Homepage**, summary, detailed
+   description, at least one 1280×800 or 640×400 screenshot, and the category.
+5. Complete the privacy practices form. Declare the `history` permission as
+   local-only for the recent-sites row and say that no data is collected, sold
+   or transmitted.
+6. Submit for review. After approval, put the store URL in
+   `EXTENSION_STORE_URL` in `install_homepage.py` so the installer can offer a
+   one-click install.
+7. For updates, upload a new zip with a higher version; each update is reviewed.
+
+The same zip can go to the Edge Add-ons store. Firefox AMO uses the unpacked
+folder and `web-ext sign`; see
+[`extension/README.md`](extension/README.md#publish-to-the-chrome-web-store) for
+the full checklist.
 
 Idle leaf/petal sprites are pre-processed offline so the page never calls
 `getImageData` on a `file://` image (which Chromium blocks). After changing

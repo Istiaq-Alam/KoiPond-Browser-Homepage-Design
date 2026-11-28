@@ -2781,6 +2781,12 @@
       delete window.__koiSettingsPanel;
     }
     window.__koiSettingsPanel = { open, close, toggle, dispose };
+    try {
+      if (new URLSearchParams(location.search).get("settings") === "1") {
+        window.requestAnimationFrame(open);
+      }
+    } catch (e) {
+    }
     return dispose;
   }
 
@@ -4507,6 +4513,11 @@
     if (typeof document === "undefined") return () => {
     };
     if (window.__koiFirstRun) return window.__koiFirstRun.dispose;
+    try {
+      if (new URLSearchParams(location.search).get("settings") === "1") return () => {
+      };
+    } catch (e) {
+    }
     if (window.__koiHosted) return () => {
     };
     const saved = readSettings();

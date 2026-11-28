@@ -310,6 +310,11 @@ function sanitize(raw) {
 export function createFirstRun({ config }) {
     if (typeof document === 'undefined') return () => {};
     if (window.__koiFirstRun) return window.__koiFirstRun.dispose;
+    // Opened explicitly for the customizer (?settings=1): do not cover the panel
+    // with the welcome dialog. A normal new tab still asks once.
+    try {
+        if (new URLSearchParams(location.search).get('settings') === '1') return () => {};
+    } catch (e) { /* host without URLSearchParams */ }
     // Over a desktop wallpaper (Wallpaper Engine / Lively) this page is the
     // background itself; a modal on top of the user's desktop would be a bug.
     if (window.__koiHosted) return () => {};

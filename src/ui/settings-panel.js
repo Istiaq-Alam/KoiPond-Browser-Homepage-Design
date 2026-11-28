@@ -287,5 +287,12 @@ export function createSettingsPanel({ config }) {
 		delete window.__koiSettingsPanel;
 	}
 	window.__koiSettingsPanel = { open, close, toggle, dispose };
+	// The extension toolbar and Options page link here with ?settings=1, so the
+	// user lands directly in the same customizer as the bottom-left gear.
+	try {
+		if (new URLSearchParams(location.search).get('settings') === '1') {
+			window.requestAnimationFrame(open);
+		}
+	} catch (e) { /* about:blank or a host without URLSearchParams */ }
 	return dispose;
 }

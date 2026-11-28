@@ -133,41 +133,31 @@ divider() {
   printf '%s\n' "$C_RESET"
 }
 
-lolcat_bin() {
-  if command -v lolcat >/dev/null 2>&1; then command -v lolcat
-  elif [[ -x /usr/games/lolcat ]]; then printf '/usr/games/lolcat\n'
-  fi
-}
-
+BANNER_ART=$'██╗  ██╗ ██████╗ ██╗    ██████╗  ██████╗ ███╗   ██╗██████╗\n██║ ██╔╝██╔═══██╗██║    ██╔══██╗██╔═══██╗████╗  ██║██╔══██╗\n█████╔╝ ██║   ██║██║    ██████╔╝██║   ██║██╔██╗ ██║██║  ██║\n██╔═██╗ ██║   ██║██║    ██╔═══╝ ██║   ██║██║╚██╗██║██║  ██║\n██║  ██╗╚██████╔╝██║    ██║     ╚██████╔╝██║ ╚████║██████╔╝\n╚═╝  ╚═╝ ╚═════╝ ╚═╝    ╚═╝      ╚═════╝ ╚═╝  ╚═══╝╚═════╝'
+BANNER_COMPACT='  ~  K O I   P O N D  ~'
 BANNER_RENDERED=""
 BANNER_LINES=1
 
 render_banner() {
-  local font="$SCRIPT_DIR/assets/fonts/ANSI Shadow.flf"
-  local art=""
-  if command -v figlet >/dev/null 2>&1; then
-    if [[ -f "$font" ]]; then
-      art="$(figlet -w 200 -f "$font" "KOI POND" 2>/dev/null)"
-    elif figlet -w 200 -f "ANSI Shadow" "KOI" >/dev/null 2>&1; then
-      art="$(figlet -w 200 -f "ANSI Shadow" "KOI POND" 2>/dev/null)"
-    else
-      art="$(figlet -w 200 "KOI POND" 2>/dev/null)"
-    fi
-  fi
-  if [[ -z "$art" ]]; then
-    art=$'  K O I   P O N D'
+  local art i=0 color line painted=""
+  if [[ ! -t 1 || COLS -lt 64 ]]; then
+    art="$BANNER_COMPACT"
+  else
+    art="$BANNER_ART"
   fi
 
-  printf '\n'
-  local colorizer painted=""
-  colorizer="$(lolcat_bin)"
-  if [[ -n "$colorizer" ]]; then
-    painted="$(printf '%s\n' "$art" | "$colorizer" -f 2>/dev/null)" || painted=""
-  fi
-  [[ -z "$painted" ]] && painted="$art"
-  BANNER_RENDERED="$painted"
+  while IFS= read -r line; do
+    case $i in
+      0|1) color="$C_BLUE" ;;
+      2|3) color="$C_GREEN" ;;
+      *)   color="$C_GOLD" ;;
+    esac
+    painted+="$color$line$C_RESET"$'\n'
+    i=$(( i + 1 ))
+  done <<< "$art"
+  BANNER_RENDERED="${painted%$'\n'}"
   BANNER_LINES="$(printf '%s\n' "$BANNER_RENDERED" | wc -l)"
-  printf '%s\n' "$BANNER_RENDERED"
+  printf '\n%s\n' "$BANNER_RENDERED"
   printf '\n  %sA quiet pond for your browser home page%s\n\n' "$C_DIM" "$C_RESET"
 }
 
@@ -199,24 +189,6 @@ check_requirements() {
     ok "curl available"
   else
     warn "curl not found - health checks will use python instead"
-  fi
-
-  if command -v figlet >/dev/null 2>&1; then
-    if [[ -f "$SCRIPT_DIR/assets/fonts/ANSI Shadow.flf" ]]; then
-      ok "figlet + bundled ANSI Shadow font"
-    elif figlet -f "ANSI Shadow" X >/dev/null 2>&1; then
-      ok "figlet + system ANSI Shadow font"
-    else
-      warn "figlet found, ANSI Shadow font missing - using a standard banner"
-    fi
-  else
-    warn "figlet not installed (sudo apt install figlet) - plain banner"
-  fi
-
-  if [[ -n "$(lolcat_bin)" ]]; then
-    ok "lolcat available"
-  else
-    warn "lolcat not installed (sudo apt install lolcat) - uncolored banner"
   fi
 
   if command -v sudo >/dev/null 2>&1; then
@@ -385,7 +357,7 @@ menu_draw() {
     label="${MENU_ITEMS[$i]}"
     (( ${#label} > bar_width )) && label="${label:0:bar_width}"
     if (( i == cur )); then
-      printf '  \033[48;5;237m\033[38;5;223m> %-*s\033[0m\n' "$bar_width" "$label"
+      printf '  \033[7m\033[1m> %-*s\033[0m\n' "$bar_width" "$label"
     else
       printf '    %s\n' "$label"
     fi

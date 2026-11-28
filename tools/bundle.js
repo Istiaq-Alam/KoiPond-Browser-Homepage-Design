@@ -1,8 +1,10 @@
-/* Rebuilds src/app.js (and everything it imports) into src/app.bundle.js.
-   Needed because index.html can no longer load src/app.js as type="module":
-   under file:// (Wallpaper Engine, double-clicking index.html, Lively, or any app
-   that serves the HTML without a server) Chromium blocks ES modules for CORS
-   reasons and the page stays blank.
+/* Rebuilds src/app.js (and everything it imports) into src/app.bundle.js, and
+   the toolbar popup entry into src/popup.bundle.js.
+   Needed because index.html cannot load src/app.js as type="module": under
+   file:// (Wallpaper Engine, double-clicking index.html, Lively, or any app that
+   serves the HTML without a server) Chromium blocks ES modules for CORS reasons
+   and the page stays blank. The extension popup uses the same customizer module,
+   so it needs its own IIFE too.
 
    Usage:
      npm install esbuild --no-save   (once, if not already installed)
@@ -11,11 +13,18 @@
 const path = require('path');
 const esbuild = require('esbuild');
 
-esbuild.buildSync({
-	entryPoints: [path.join(__dirname, '..', 'src', 'app.js')],
-	bundle: true,
-	format: 'iife',
-	target: 'es2018',
-	outfile: path.join(__dirname, '..', 'src', 'app.bundle.js'),
-	logLevel: 'info'
-});
+const targets = [
+	['app.js', 'app.bundle.js'],
+	['popup.js', 'popup.bundle.js']
+];
+
+for (const [entry, output] of targets) {
+	esbuild.buildSync({
+		entryPoints: [path.join(__dirname, '..', 'src', entry)],
+		bundle: true,
+		format: 'iife',
+		target: 'es2018',
+		outfile: path.join(__dirname, '..', 'src', output),
+		logLevel: 'info'
+	});
+}

@@ -1,4 +1,4 @@
-# Koi Pond — New Tab
+# KoiPond-Browser-Homepage
 
 A quiet koi pond on every new tab. The koi drift, petals fall, and the light
 follows your real time of day. Search, shortcuts and a second row of recently
@@ -10,10 +10,11 @@ and recent sites.
 
 ## Install from a release package
 
-1. Download `koi-pond-newtab-<version>.zip` from the release page.
-2. Unzip it into a folder you will keep, for example `~/KoiPondExtension` or
-   `C:\Users\you\KoiPondExtension`. Do not run it from inside the zip or from a
-   temporary folder — the browser loads the files from that path.
+1. Download `koi-pond-browser-homepage-<version>.zip` from the release page.
+2. Unzip it into a folder you will keep, for example
+   `~/KoiPond-Browser-Homepage` or
+   `C:\Users\you\KoiPond-Browser-Homepage`. Do not run it from inside the zip
+   or from a temporary folder — the browser loads the files from that path.
 3. Open your browser's extensions page:
    - Chrome, Chromium, Brave, Vivaldi, Opera: `chrome://extensions`
    - Microsoft Edge: `edge://extensions`
@@ -27,6 +28,31 @@ and recent sites.
 Chrome may ask to **read your browsing history**. The extension uses it only for
 the recently-browsed row under the shortcuts. History is read on this device and
 is never stored or sent anywhere. See [Privacy](#privacy).
+
+### Automatic load from the Python installer
+
+`python3 install_homepage.py --extension` stages the build and can launch
+Chromium, Edge, Brave or Vivaldi with the staged folder already loaded, so the
+extension card appears in the panel without a manual load. Close the browser
+first; a running instance ignores the load flag. Google Chrome 137+ ignores
+automatic unpacked loading for security; use the one-time **Load unpacked**
+confirmation there.
+
+## Website customizer
+
+The customizer is the same in all three places:
+
+- the gear in the pond's **bottom-left** corner;
+- the **toolbar icon** → popup (the full website customizer);
+- the extension's **Options** page → "Open website customizer".
+
+The page can also be opened directly at `index.html?settings=1`; the customizer
+opens automatically and the first-run welcome stays out of the way.
+
+It controls your name, clock and time zone, daylight, leaves/petals, caustics,
+feeding, shy fish, fish count/size/speed, water hue, ripple strength and weather.
+Values are stored in the extension's `localStorage`, so the popup and every pond
+tab share them immediately.
 
 ### Firefox
 
@@ -48,19 +74,12 @@ Xcode, then enable the extension in Safari → Settings → Extensions and allow
 to replace the new-tab page. Safari does not expose browsing history to
 extensions, so the recent-sites row stays hidden there.
 
-### Chrome Web Store
-
-When the Chrome Web Store listing is live, installing from the store is one
-click and updates automatically. Keep only one copy enabled — remove the
-unpacked version before installing the store version (and vice versa).
-
 ## First run
 
 - The pond asks for your name once. It is used for the greeting and stored in
-  the extension's own `localStorage`. You can change or clear it later under the
-  gear in the bottom-left.
-- The gear also controls fish count, speed, night dimming, caustics, weather and
-  the clock.
+  the extension's own `localStorage`. You can change or clear it later in the
+  customizer.
+- The gear, toolbar popup and Options page all expose the same controls.
 - Shortcuts default to YouTube, Gmail, Drive, Gemini and Google Meet. Use the `+`
   tile to add a site, hover a tile to remove it, and drag to reorder.
 - Under the shortcuts, the recent row shows up to six sites from the last seven
@@ -80,9 +99,20 @@ unpacked version before installing the store version (and vice versa).
 
 ## Uninstall
 
+Use the installer's extension uninstaller (recommended):
+
+```bash
+python3 install_homepage.py --uninstall-extension
+```
+
+It shows the staged folder, opens `chrome://extensions` so you can remove the
+card, and then deletes only folders carrying the installer marker.
+
+Manual removal:
+
 1. Open `chrome://extensions` (or `edge://extensions`).
-2. Click **Remove** on the Koi Pond card.
-3. Delete the unzipped folder.
+2. Click **Remove** on the KoiPond-Browser-Homepage card.
+3. Delete the staged folder.
 
 Your normal new-tab page returns immediately. Removing the extension also
 removes its saved name, shortcuts and settings.
@@ -99,6 +129,10 @@ fresh folder and load that.
 **The new tab still shows the browser's page**
 Check that the extension is enabled and that no other new-tab extension is
 enabled at the same time.
+
+**The toolbar icon does not open the customizer**
+Reload the extension on `chrome://extensions`. The popup needs the `popup.html`,
+`popup.css` and `popup.js` files from the package; keep the folder intact.
 
 **The recent row is empty**
 History must contain http(s) visits from the last seven days. Sites that are
@@ -134,6 +168,10 @@ transmitted.
 manifest.json
 index.html
 shared.js
+popup.html
+popup.css
+popup.js
+options.html
 src/
 assets/
 icons/
@@ -145,15 +183,16 @@ service worker or a remote server.
 
 ## Build from source (developers)
 
-`extension/` holds only the hand-written manifest, icons and this README.
+`extension/` holds only the hand-written manifest, icons, popup and this README.
 Everything else is generated from the site at the repository root.
 
 ```bash
 python3 tools/build-extension.py
 ```
 
-That rebuilds `src/app.bundle.js` when `src/` changed, writes
-`dist/koi-pond-newtab/` and packs `dist/koi-pond-newtab-<version>.zip`.
+That rebuilds `src/app.bundle.js` and `src/popup.bundle.js` when their sources
+changed, writes `dist/koi-pond-browser-homepage/` and packs
+`dist/koi-pond-browser-homepage-<version>.zip`.
 `--no-zip` stages only, `--output DIR` writes elsewhere, and `--no-bundle` skips
 esbuild.
 
@@ -166,17 +205,30 @@ python3 install_homepage.py --extension
 Set `EXTENSION_STORE_URL` near the top of `install_homepage.py` after publishing
 to offer the one-click store install instead of the unpacked instructions.
 
-## Publish
+## Publish to the Chrome Web Store
 
-1. Bump `"version"` in `extension/manifest.json`.
-2. Run `python3 tools/build-extension.py`.
-3. Upload `dist/koi-pond-newtab-<version>.zip` to the Chrome Web Store (and the
-   same zip to the Edge Add-ons store; Firefox AMO uses the same folder).
-4. Fill the listing, add screenshots, and declare the `history` permission in
-   the privacy questionnaire as described above.
+1. Create a [Chrome Web Store developer account](https://chrome.google.com/webstore/devconsole)
+   and pay the one-time registration fee.
+2. Bump `"version"` in `extension/manifest.json`.
+3. Run `python3 tools/build-extension.py`.
+4. In the developer console choose **New item** and upload
+   `dist/koi-pond-browser-homepage-<version>.zip` (not the unzipped parent
+   folder). The manifest must be at the zip root; the build already does this.
+5. Fill in the listing:
+   - name **KoiPond-Browser-Homepage**;
+   - summary and detailed description;
+   - at least one 1280×800 or 640×400 screenshot; a small promo tile is optional;
+   - category **Tools** or **Productivity**, language English.
+6. Complete the privacy practices form. Declare the `history` permission as
+   used locally for the recent-sites row, and state that no data is collected,
+   sold or transmitted.
+7. Submit for review. After approval, copy the store URL into
+   `EXTENSION_STORE_URL` so the installer offers a one-click install.
+8. For updates, upload a new zip with a higher version; Google reviews updates
+   before they roll out.
 
-The zip has the manifest at its root, which is what the stores expect. Do not
-upload the `dist/koi-pond-newtab/` folder as a zip of its parent.
+The same zip can be uploaded to the Edge Add-ons store; Firefox AMO uses the
+unpacked folder with `web-ext sign`.
 
 ## Notes
 
@@ -185,5 +237,5 @@ upload the `dist/koi-pond-newtab/` folder as a zip of its parent.
   stable ID.
 - Removing the extension restores the browser's normal new-tab page immediately.
 - If the extension was installed by the Python installer, the staged folder
-  contains a small `.koi-extension` marker. Remove the extension in the browser
-  first, then delete the folder.
+  contains a small `.koi-extension` marker. Use `--uninstall-extension` so the
+  installer can remove it safely.

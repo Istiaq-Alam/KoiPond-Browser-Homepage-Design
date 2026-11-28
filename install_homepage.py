@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Koi Pond installer — Linux, macOS and Windows.
+KoiPond-Browser-Homepage installer — Linux, macOS and Windows.
 
 Two modes, asked at startup:
 
-  * New Tab extension (the main target) — uses the built extension in dist/,
+  * KoiPond-Browser-Homepage extension (the main target) — uses dist/,
     stages it in a stable folder and walks through loading it from
     chrome://extensions (or opens the Chrome Web Store listing once
     EXTENSION_STORE_URL is filled in after publishing).
@@ -80,7 +80,7 @@ MARKER_NAME = ".koi-pond"
 EXTENSION_MARKER = ".koi-extension"
 
 # Fill this in after the first Chrome Web Store upload, for example:
-#   https://chromewebstore.google.com/detail/koi-pond-newtab/<extension-id>
+#   https://chromewebstore.google.com/detail/koi-pond-browser-homepage/<extension-id>
 # While it is empty the extension mode guides the user through "Load unpacked".
 EXTENSION_STORE_URL = ""
 
@@ -479,6 +479,17 @@ class Picker:
         else:
             sys.stdout.write("\033[?7h\033[?1000l\033[?1002l\033[?1006l\033[?25h\033[?1049l")
         sys.stdout.flush()
+        # Drop a trailing mouse-release or extra key bytes so they cannot answer
+        # the next prompt, matching the shell installer.
+        if not IS_WIN:
+            try:
+                import select
+                fd = getattr(self, "_fd", None)
+                if fd is not None:
+                    while select.select([fd], [], [], 0.05)[0]:
+                        os.read(fd, 1024)
+            except (OSError, ValueError, ImportError):
+                pass
 
     def _getch(self, timeout=None):
         if IS_WIN:
@@ -557,6 +568,8 @@ class Picker:
                     return ""
                 if button == "0":
                     return "click:%d" % row
+                if button == "35":
+                    return "hover:%d" % row
                 if button == "64":
                     return "wheelup"
                 if button == "65":
@@ -2202,13 +2215,14 @@ def windows_run_value():
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
-USAGE = """Koi Pond installer (Linux, macOS, Windows)
+USAGE = """KoiPond-Browser-Homepage installer (Linux, macOS, Windows)
 
 Usage: python3 install_homepage.py [options]
 
 Modes (asked at startup; extension is the default):
-      --extension    Build/stage the New Tab extension and show the install
-                     steps (or open the store listing once it is published)
+      --extension    Build/stage the KoiPond-Browser-Homepage extension and
+                     show the install steps (or open the store listing once
+                     it is published)
       --homepage     Install the page locally as the browser homepage + server
 
 Options:
@@ -2218,12 +2232,18 @@ Options:
   -p, --port N       Loopback port for the local server (default 8787)
   -d, --install-dir  Where to copy the site (default below)
   -u, --uninstall    Remove the local homepage install, server and policies
+      --uninstall-extension
+                     Remove the staged KoiPond extension and show how to remove
+                     its card from the browser's extension panel
+      --no-open      Do not open the browser after installing the extension
       --dry-run      Show every action without changing anything
   -y, --yes          Accept the final confirmation automatically
   -h, --help         Show this help
 
-Extension mode stages dist/koi-pond-newtab in a stable folder and walks through
-chrome://extensions -> Developer mode -> Load unpacked. Set EXTENSION_STORE_URL
+Extension mode stages dist/koi-pond-browser-homepage in a stable folder and walks through
+chrome://extensions -> Developer mode -> Load unpacked. Chromium, Edge, Brave
+and Vivaldi can open with the staged extension already loaded; Google Chrome
+137+ requires the one-time Load unpacked confirmation. Set EXTENSION_STORE_URL
 near the top of this script after publishing to the Chrome Web Store to offer
 the one-click store install instead. The extension keeps working offline and
 requests browsing history only for the recent-sites row.
@@ -2246,13 +2266,15 @@ Default install folder:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(add_help=False, usage=argparse.SUPPRESS,
-                                     description="Koi Pond homepage installer")
+                                     description="KoiPond-Browser-Homepage installer")
     parser.add_argument("-b", "--browser", default="")
     parser.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("-d", "--install-dir", default="")
     parser.add_argument("--extension", action="store_true")
     parser.add_argument("--homepage", action="store_true")
     parser.add_argument("-u", "--uninstall", action="store_true")
+    parser.add_argument("--uninstall-extension", action="store_true")
+    parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("-y", "--yes", action="store_true")
     parser.add_argument("-h", "--help", action="store_true")
@@ -2296,27 +2318,31 @@ def choose_mode():
     elif sys.stdin.isatty() and sys.stdout.isatty():
         if term_cols() < 64:
             labels = [
-                "New Tab extension       recommended",
+                "KoiPond extension       recommended",
                 "Local homepage          homepage + Home",
+                "Uninstall extension     remove files",
             ]
         else:
             labels = [
-                "New Tab extension       recommended for every new tab",
+                "KoiPond extension       recommended for every new tab",
                 "Local homepage          browser homepage + Home button",
+                "Uninstall extension     remove the staged extension",
             ]
-        picker = Picker(labels, "What should this installer set up?",
+        picker = Picker(labels, "What should this installer do?",
                         STATE["banner_art"], STATE["banner_lines"])
         index = picker.run()
         if index is None:
             say("\n  Nothing was changed.")
             raise SystemExit(0)
-        mode = "extension" if index == 0 else "homepage"
+        mode = ("extension", "homepage", "uninstall-extension")[index]
     else:
         mode = "extension"
-        note("No terminal: using the New Tab extension mode (--homepage for the local page).")
+        note("No terminal: using the KoiPond extension mode (--homepage for the local page).")
 
     STATE["mode"] = mode
-    ok("Mode: " + ("New Tab extension" if mode == "extension" else "Local homepage"))
+    ok("Mode: " + {"extension": "KoiPond extension",
+                    "homepage": "Local homepage",
+                    "uninstall-extension": "Uninstall extension"}[mode])
 
 
 # ---------------------------------------------------------------------------
@@ -2325,11 +2351,11 @@ def choose_mode():
 def default_extension_dir():
     if IS_WIN:
         local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
-        return local / "KoiPondExtension"
+        return local / "KoiPond-Browser-Homepage"
     if IS_MAC:
-        return HOME / "Library" / "Application Support" / "KoiPondExtension"
+        return HOME / "Library" / "Application Support" / "KoiPond-Browser-Homepage"
     xdg = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local" / "share")
-    return xdg / "koi-pond-extension"
+    return xdg / "koi-pond-browser-homepage"
 
 
 def extension_dest():
@@ -2341,7 +2367,7 @@ def extension_dest():
 
 
 def extension_build_dir():
-    return SCRIPT_DIR / "dist" / "koi-pond-newtab"
+    return SCRIPT_DIR / "dist" / "koi-pond-browser-homepage"
 
 
 def extension_version(build):
@@ -2417,8 +2443,154 @@ def open_extensions_page():
     return True
 
 
+def launch_browser_with_extension(dest):
+    """Open the extension panel, loading the staged folder where allowed.
+
+    Chromium, Edge, Brave and Vivaldi accept --load-extension. Google Chrome
+    branded builds ignore it from Chrome 137, and a running browser instance
+    cannot be given a new load flag; in both cases the panel is opened for the
+    one-time Load unpacked confirmation instead.
+    """
+    found = [entry for entry in scan_browsers()
+             if SPECS[entry["id"]]["kind"] == "chromium" and entry["bin"]]
+    if not found:
+        note("No Chromium browser was detected; open chrome://extensions by hand.")
+        return False
+
+    # Prefer a closed, non-Google-Chrome build: it can actually take the
+    # --load-extension flag. If every candidate is running, just open its panel.
+    names = process_names()
+    found.sort(key=lambda item: (browser_running(item["id"], names),
+                                 item["id"] == "google-chrome"))
+    entry = found[0]
+    running = browser_running(entry["id"], names)
+    branded_chrome = entry["id"] == "google-chrome"
+    command = [entry["bin"]]
+    if not running and not branded_chrome:
+        command.append("--load-extension=%s" % dest)
+    command.append("chrome://extensions/")
+    kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **kwargs)
+    except OSError:
+        note("Could not open %s; open chrome://extensions by hand." % entry["bin"])
+        return False
+
+    if running:
+        note("%s is already running, so the staged extension could not be added "
+             "automatically. Close the browser and rerun this installer, or use "
+             "Load unpacked in the panel that just opened."
+             % SPECS[entry["id"]]["name"])
+    elif branded_chrome:
+        note("Google Chrome requires Developer mode + Load unpacked for this "
+             "one-time confirmation; Chrome 137+ ignores automatic loading.")
+    else:
+        ok("Opened %s with the extension loaded." % SPECS[entry["id"]]["name"])
+        note("The card stays in the extension panel for this browser session.")
+    ok("Opened the extension panel in %s." % SPECS[entry["id"]]["name"])
+    return True
+
+
+def extension_uninstall_dirs():
+    """Current and pre-rename staged folders, unless KOI_EXTENSION_DIR is set."""
+    if os.environ.get("KOI_EXTENSION_DIR"):
+        return [extension_dest()]
+    dirs = [extension_dest()]
+    if IS_WIN:
+        local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+        dirs.append(local / "KoiPondExtension")
+    elif IS_MAC:
+        dirs.append(HOME / "Library" / "Application Support" / "KoiPondExtension")
+    else:
+        xdg = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local" / "share")
+        dirs.append(xdg / "koi-pond-extension")
+    unique = []
+    for path in dirs:
+        if path not in unique:
+            unique.append(path)
+    return unique
+
+
+def uninstall_extension():
+    step("Uninstalling the KoiPond-Browser-Homepage extension")
+    candidates = extension_uninstall_dirs()
+    removable = [path for path in candidates
+                 if path.is_dir() and (path / EXTENSION_MARKER).is_file()]
+    unmarked = [path for path in candidates
+                if path.is_dir() and path not in removable]
+
+    if not removable and not unmarked:
+        ok("No staged extension folder was found.")
+        note("If the extension card is still in the browser, remove it in the extension panel.")
+        return
+
+    panel_top("Extension uninstall plan")
+    for path in removable:
+        pad_line("Files          remove %s" % path)
+    for path in unmarked:
+        pad_line("Folder         keep %s (no installer marker)" % path)
+    pad_line("Browser card   remove KoiPond-Browser-Homepage manually")
+    panel_bottom()
+
+    if not ARGS.yes and not ARGS.dry_run:
+        say("")
+        try:
+            answer = input("  {0}Remove the staged extension files?{1} [y/N]: "
+                           .format(C.bold, C.reset))
+        except (EOFError, KeyboardInterrupt):
+            raise SystemExit(1)
+        if answer.strip().lower() not in ("y", "yes"):
+            say("")
+            say("  Cancelled. Nothing was changed.")
+            return
+
+    if (removable and not ARGS.dry_run and not ARGS.yes and not ARGS.no_open
+            and sys.stdin.isatty()):
+        say("")
+        note("Remove the KoiPond-Browser-Homepage card in the browser's extension panel first.")
+        try:
+            answer = input("  {0}Open the extension panel now?{1} [Y/n]: "
+                           .format(C.bold, C.reset))
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer.strip().lower() not in ("n", "no"):
+            open_extensions_page()
+        say("")
+        try:
+            input("  Press Enter after removing the card (or to continue): ")
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+    step("Removing")
+    for path in removable:
+        if ARGS.dry_run:
+            note("[dry-run] would remove %s" % path)
+            continue
+        try:
+            shutil.rmtree(path)
+            ok("Removed %s." % path)
+        except OSError as exc:
+            warn("Could not remove %s (%s)." % (path, exc))
+
+    say("")
+    if ARGS.dry_run:
+        note("[dry-run] nothing was changed.")
+    else:
+        panel_top("Extension uninstalled")
+        pad_line("Browser card   remove it in the extension panel if still listed")
+        if removable:
+            pad_line("Files          staged folder removed")
+        else:
+            pad_line("Files          kept (no installer marker)")
+        panel_bottom()
+        say("")
+        note("Open a new tab afterwards; the browser's normal new-tab page returns.")
+    say("")
+
+
 def install_extension():
-    step("Preparing the New Tab extension")
+    step("Preparing the KoiPond-Browser-Homepage extension")
     build = extension_build_dir()
     has_build = (build / "manifest.json").is_file()
     if has_build:
@@ -2434,7 +2606,7 @@ def install_extension():
     store = EXTENSION_STORE_URL.strip()
 
     step("Extension ready")
-    panel_top("Koi Pond New Tab extension")
+    panel_top("KoiPond-Browser-Homepage extension")
     if store:
         pad_line("Store        " + store)
     pad_line("Version      " + version)
@@ -2455,27 +2627,23 @@ def install_extension():
     pad_line("  1. Turn on Developer mode.")
     pad_line("  2. Load unpacked -> %s" % dest)
     pad_line("  3. Open a new tab (Ctrl/Cmd+T).")
+    pad_line("Toolbar icon  opens the full website customizer.")
     pad_line("Firefox                about:debugging#/runtime/this-firefox")
     pad_line("  Load Temporary Add-on -> manifest.json in the build folder.")
     panel_bottom()
     say("")
     note("Chrome asks for browsing history; it is used only for the recent-sites row.")
     note("If the extension was already loaded, click Reload on its card after staging.")
-    note("To remove it: remove it in chrome://extensions, then delete %s" % dest)
+    note("Remove it later with: python3 install_homepage.py --uninstall-extension")
 
-    if store and not ARGS.dry_run:
+    if store and not ARGS.dry_run and not ARGS.no_open:
         try:
             webbrowser.open(store)
         except Exception:
             pass
-    if not ARGS.dry_run and not ARGS.yes and sys.stdin.isatty():
+    if not ARGS.dry_run and not ARGS.no_open and sys.stdin.isatty() and sys.stdout.isatty():
         say("")
-        try:
-            answer = input("  {0}Open chrome://extensions now?{1} [y/N]: ".format(C.bold, C.reset))
-        except (EOFError, KeyboardInterrupt):
-            answer = ""
-        if answer.strip().lower() in ("y", "yes"):
-            open_extensions_page()
+        launch_browser_with_extension(dest)
     if ARGS.dry_run:
         note("[dry-run] nothing was changed.")
 
@@ -2483,7 +2651,8 @@ def install_extension():
 def source_ready():
     """True when this script sits next to the files an install needs."""
     required = ("index.html", "style.css", "theme.js", "koishape.js",
-                "watergl.js", "src/app.bundle.js", "extension/manifest.json")
+                "watergl.js", "src/app.bundle.js", "src/popup.bundle.js",
+                "extension/manifest.json")
     return (all((SCRIPT_DIR / name).is_file() for name in required)
             and (SCRIPT_DIR / "assets").is_dir())
 
@@ -2534,6 +2703,7 @@ def bootstrap_remote_source():
         if project is None:
             die("The downloaded archive did not contain the installer.")
         missing = [name for name in ("index.html", "src/app.bundle.js",
+                                     "src/popup.bundle.js",
                                      "extension/manifest.json", "assets")
                    if not (project / name).exists()]
         if missing:
@@ -2569,7 +2739,15 @@ def main(argv=None):
         if ARGS.install_dir else default_install_dir()
     STATE["port"] = ARGS.port
 
+    if ARGS.uninstall_extension:
+        banner_art, banner_lines = render_banner()
+        STATE["banner_art"] = banner_art
+        STATE["banner_lines"] = banner_lines
+        uninstall_extension()
+        return 0
+
     if ARGS.uninstall:
+        render_banner()
         uninstall()
         return 0
 
@@ -2581,6 +2759,9 @@ def main(argv=None):
     STATE["banner_lines"] = banner_lines
 
     choose_mode()
+    if STATE["mode"] == "uninstall-extension":
+        uninstall_extension()
+        return 0
     if STATE["mode"] == "extension":
         install_extension()
         return 0
