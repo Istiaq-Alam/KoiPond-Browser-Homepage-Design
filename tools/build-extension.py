@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Build the Koi Pond new-tab browser extension.
 
-`extension/` holds only the hand-written extension files (manifest, page,
-bootstrap, icons). This script combines them with the pond's site files from the
-repository root into a complete unpacked extension and a store-ready zip:
+`extension/` holds only the hand-written extension files (manifest, icons).
+Everything else is generated from the site at build time: the new-tab page is
+derived from the root index.html, the scripts are re-bundled when anything under
+src/ changed, and the pond files are copied from the repository root. That makes
+"edit the design, run this script" enough:
 
     dist/koi-pond-newtab/                 load with "Load unpacked"
     dist/koi-pond-newtab-<version>.zip    upload to Chrome / Edge / Firefox
@@ -16,6 +18,7 @@ Usage:
 Options:
     -o, --output DIR   Build folder (default: dist/)
         --no-zip       Stage the unpacked extension only
+        --no-bundle    Do not rebuild src/app.bundle.js even if src/ changed
     -h, --help         Show this help
 """
 
@@ -23,8 +26,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -34,9 +39,10 @@ SOURCE = ROOT / "extension"
 DEFAULT_OUTPUT = ROOT / "dist"
 PACKAGE_NAME = "koi-pond-newtab"
 
-EXTENSION_FILES = ("manifest.json", "index.html", "shared.js")
+EXTENSION_FILES = ("manifest.json",)
 SITE_FILES = ("style.css", "theme.js", "koishape.js", "watergl.js", "CREDITS")
 ASSET_IGNORE = ("og-image.jpg", "fonts")
+PAGE_TITLE = "Koi Pond — New Tab"
 BUNDLE = ROOT / "src" / "app.bundle.js"
 BUNDLE_COMMAND = ("npx --yes esbuild src/app.js --bundle --format=iife "
                   "--target=es2018 --outfile=src/app.bundle.js")
@@ -94,8 +100,8 @@ def check_source(manifest):
     icons = SOURCE / "icons"
     if not icons.is_dir() or not any(icons.iterdir()):
         fail("extension/icons/ is missing its icon files.")
-    if not BUNDLE.is_file():
-        fail("src/app.bundle.js is missing. Build it first:\n      " + BUNDLE_COMMAND)
+    if not (ROOT / "index.html").is_file():
+        fail("index.html is missing from the repository root.")
 
     if manifest.get("manifest_version") != 3:
         fail("manifest_version must be 3.")
@@ -132,20 +138,100 @@ def check_inline_scripts(package):
              "it; move the code into a file." % attrs)
 
 
-def check_bundle_freshness():
-    newest = []
+def source_newer_than_bundle():
+    if not BUNDLE.is_file():
+        return True
+    bundle_time = BUNDLE.stat().st_mtime
     for path in (ROOT / "src").rglob("*.js"):
         if path.resolve() == BUNDLE.resolve():
             continue
         try:
-            if path.stat().st_mtime > BUNDLE.stat().st_mtime:
-                newest.append(path)
+            if path.stat().st_mtime > bundle_time:
+                return True
         except OSError:
             continue
-    if newest:
-        warn("src/app.bundle.js is older than %d source file(s); the extension "
-             "may carry old code." % len(newest))
-        print("       Rebuild it with:\n       " + BUNDLE_COMMAND)
+    return False
+
+
+def rebuild_bundle():
+    print("==> Bundling the pond scripts")
+    local = ROOT / "node_modules" / ".bin" / ("esbuild.cmd" if os.name == "nt" else "esbuild")
+    if local.is_file():
+        command = [str(local), "src/app.js", "--bundle", "--format=iife",
+                   "--target=es2018", "--outfile=src/app.bundle.js"]
+    elif shutil.which("npx"):
+        command = [shutil.which("npx"), "--yes", "esbuild", "src/app.js",
+                   "--bundle", "--format=iife", "--target=es2018",
+                   "--outfile=src/app.bundle.js"]
+    else:
+        fail("src/ changed but esbuild is not available.\n      " + BUNDLE_COMMAND)
+
+    try:
+        result = subprocess.run(command, cwd=str(ROOT), capture_output=True,
+                                text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as exc:
+        fail("Could not run esbuild (%s).\n      %s" % (exc, BUNDLE_COMMAND))
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        fail("esbuild failed:\n%s" % detail[-3000:])
+    if not BUNDLE.is_file():
+        fail("esbuild reported success but src/app.bundle.js is missing.")
+    ok("src/app.bundle.js rebuilt.")
+
+
+def bundle_if_needed(skip=False):
+    print("==> Checking the pond scripts")
+    if not source_newer_than_bundle():
+        ok("src/app.bundle.js is up to date.")
+        return
+    if skip:
+        if not BUNDLE.is_file():
+            fail("src/app.bundle.js is missing; rebuild it:\n      " + BUNDLE_COMMAND)
+        warn("src/ is newer than src/app.bundle.js; packaging the old bundle "
+             "because --no-bundle was passed.")
+        return
+    rebuild_bundle()
+
+
+def render_page():
+    """Derive the extension page from the site's own index.html.
+
+    Website-only metadata is dropped (canonical, Open Graph, Twitter, JSON-LD,
+    web manifest, the .ico link), the inline KoiShared bootstrap moves to
+    shared.js, and the title becomes the tab title. Everything else — the
+    first-frame style block, script order, body markup — stays exactly what the
+    site uses, so a redesign only has to touch index.html.
+    """
+    try:
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+    except OSError as exc:
+        fail("Cannot read index.html from the repository root (%s)." % exc)
+
+    html = re.sub(r"<title>.*?</title>",
+                  "<title>%s</title>" % PAGE_TITLE,
+                  html, count=1, flags=re.S | re.I)
+    html = re.sub(r"[ \t]*<link[^>]*rel=['\"]canonical['\"][^>]*>\n?", "", html, flags=re.I)
+    html = re.sub(r"[ \t]*<link[^>]*rel=['\"]manifest['\"][^>]*>\n?", "", html, flags=re.I)
+    html = re.sub(r"[ \t]*<link[^>]*href=['\"]favicon\.ico['\"][^>]*>\n?", "", html, flags=re.I)
+    html = re.sub(r"[ \t]*<meta[^>]*(?:property=['\"]og:|name=['\"]twitter:)[^>]*>\n?",
+                  "", html, flags=re.I)
+    html = re.sub(r"[ \t]*<script[^>]*type=['\"]application/ld\+json['\"][^>]*>.*?</script>\n?",
+                  "", html, flags=re.S | re.I)
+    html = re.sub(r"[ \t]*<!--\s*(?:Open Graph|X/Twitter|Icons:)[\s\S]*?-->\n?", "", html)
+
+    match = re.search(r"<script>\s*(globalThis\.KoiShared\s*=[\s\S]*?)</script>", html)
+    if not match:
+        fail("index.html no longer has the inline KoiShared <script>; the "
+             "extension bootstrap cannot be generated.")
+    bootstrap = match.group(1).strip()
+    html = html[:match.start()] + '<script src="shared.js"></script>' + html[match.end():]
+    html = re.sub(r"\n{3,}", "\n\n", html)
+
+    if html.count('src="shared.js"') != 1:
+        fail("Generated page should load shared.js exactly once.")
+    if 'src="src/app.bundle.js"' not in html:
+        fail("Generated page lost the src/app.bundle.js script tag.")
+    return html, bootstrap
 
 
 def stage(output):
@@ -157,6 +243,13 @@ def stage(output):
     for name in EXTENSION_FILES:
         shutil.copy2(SOURCE / name, package / name)
     shutil.copytree(SOURCE / "icons", package / "icons")
+
+    page, bootstrap = render_page()
+    (package / "index.html").write_text(page, encoding="utf-8")
+    (package / "shared.js").write_text(
+        "/* Generated by tools/build-extension.py from the inline bootstrap in "
+        "index.html. Edit that file, not this one. */\n" + bootstrap + "\n",
+        encoding="utf-8")
 
     for name in SITE_FILES:
         source = ROOT / name
@@ -180,6 +273,9 @@ def validate(package, manifest):
     required = {"manifest.json", "index.html", newtab, "shared.js",
                 "style.css", "theme.js", "koishape.js", "watergl.js",
                 "src/app.bundle.js", "assets/pond-background-v7.webp"}
+    page = (package / "index.html").read_text(encoding="utf-8")
+    if PAGE_TITLE not in page:
+        fail("The generated new-tab page is missing its title.")
     icons = manifest.get("icons") or {}
     required.update(icons.values())
     missing = sorted(path for path in required if not (package / path).is_file())
@@ -201,6 +297,7 @@ def main(argv=None):
         add_help=False, usage="python3 tools/build-extension.py [options]")
     parser.add_argument("-o", "--output", default=str(DEFAULT_OUTPUT))
     parser.add_argument("--no-zip", action="store_true")
+    parser.add_argument("--no-bundle", action="store_true")
     parser.add_argument("-h", "--help", action="store_true")
     args, unknown = parser.parse_known_args(argv)
     if unknown:
@@ -217,7 +314,9 @@ def main(argv=None):
 
     manifest = read_manifest()
     check_source(manifest)
-    check_bundle_freshness()
+
+    say("")
+    bundle_if_needed(args.no_bundle)
 
     say("")
     print("==> Staging the extension")

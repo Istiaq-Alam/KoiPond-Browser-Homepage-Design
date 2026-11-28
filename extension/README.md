@@ -13,9 +13,11 @@ Everything is bundled: no server, no network, no permissions.
 
 ## Build it
 
-This folder is the extension **source**: manifest, new-tab page, bootstrap and
-icons. The pond files are pulled in from the repository root at build time, so
-the copy inside the package can never drift from the site.
+This folder is the extension **source**: the manifest, the store icons and this
+README. Everything else is generated at build time: the new-tab page comes from
+the site's own `index.html`, the scripts are re-bundled when anything under
+`src/` changed, and the pond files are copied from the repository root. Edit the
+design in the root files, then run:
 
 ```bash
 python3 tools/build-extension.py
@@ -26,10 +28,11 @@ That writes:
 - `dist/koi-pond-newtab/` — the unpacked extension, ready to load.
 - `dist/koi-pond-newtab-<version>.zip` — the store upload, manifest at the root.
 
-`--no-zip` stages only; `--output DIR` writes somewhere else. The script checks
-the manifest, icon paths, required files and that no inline script slipped into
-the page (Manifest V3 blocks those). It also warns when `src/app.bundle.js` is
-older than the `src/` files.
+`--no-zip` stages only, `--output DIR` writes somewhere else, and `--no-bundle`
+skips the esbuild step. The script checks the manifest, icon paths and required
+files, fails if the generated page still has an inline script (Manifest V3
+blocks those), and re-runs esbuild automatically when `src/` is newer than
+`src/app.bundle.js`.
 
 ## Load it locally
 
@@ -58,8 +61,6 @@ and set it as the new-tab page option there.
 
 Bump `"version"` in `manifest.json`, rebuild, and upload the zip from `dist/`.
 Stores need the manifest at the zip root; the script already arranges that.
-
-## Publish
 
 - **Chrome Web Store** — <https://chrome.google.com/webstore/devconsole>.
   One-time $5 developer registration. Upload the zip, fill the listing
