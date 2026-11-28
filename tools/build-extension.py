@@ -39,7 +39,7 @@ SOURCE = ROOT / "extension"
 DEFAULT_OUTPUT = ROOT / "dist"
 PACKAGE_NAME = "koi-pond-newtab"
 
-EXTENSION_FILES = ("manifest.json",)
+EXTENSION_FILES = ("manifest.json", "README.md")
 SITE_FILES = ("style.css", "theme.js", "koishape.js", "watergl.js", "CREDITS")
 ASSET_IGNORE = ("og-image.jpg", "fonts")
 PAGE_TITLE = "Koi Pond — New Tab"

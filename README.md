@@ -1,4 +1,4 @@
-# Koi Pond Browser Homepage
+# Koi Pond Browser Extension
 
 A quiet koi pond you can put on your browser's home page. It keeps moving while you
 do something else.
@@ -12,9 +12,10 @@ The light, colour and falling petals follow your real clock: bright at noon, war
 dusk, cool and dim at night. Move the cursor to ripple the water, click to feed the
 koi, and they scatter when you come too close.
 
-It is a static page. No server, no build step, no network access and no accounts are
-needed — everything (scripts, pond art, light texture, baked leaf/petal sprites and
-the pre-compiled bundle) is inside this folder, so it also works offline.
+It is a static page. No server, build step or account is needed — everything
+(scripts, pond art, light texture, baked leaf/petal sprites and the pre-compiled
+bundle) is inside this folder, so it also works offline. The only optional
+network requests are site favicons for shortcuts and the extension's recent row.
 
 ## Features
 
@@ -33,7 +34,10 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
 - **Shortcuts** — a compact glass dock under the search bar with icon-only links
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
   `+` tile, drag tiles to reorder them, and custom links use the site's favicon
-  with a coloured initial as the offline fallback. Saved with the other settings.
+  with a coloured initial as the offline fallback. In the extension, a second row
+  shows up to six sites from the last week of browsing history (sites already in
+  the shortcuts are skipped). The plain page hides that row because browsers do
+  not expose history to websites. Saved with the other settings.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. Values are saved in the
   browser's `localStorage` and survive reloads.
@@ -52,10 +56,62 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
 3. Click the gear in the bottom-left to adjust the pond, if you want to.
 4. Optional: press `F11` for fullscreen.
 
-## One-command installer (Linux)
+## Install the New Tab extension (recommended)
 
-`install-homepage.sh` automates the manual steps in the next section. It scans the
-machine for supported browsers, lets you pick one, copies the page to a stable
+The extension is the primary way to run the pond: it replaces every new tab,
+works offline, needs no local server and installs on Chrome, Edge, Brave,
+Vivaldi, Opera and Firefox.
+
+### From the release package
+
+1. Download `koi-pond-newtab-<version>.zip` from the repository's Releases page
+   (or build it yourself with `python3 tools/build-extension.py`; the zip is in
+   `dist/`).
+2. Unzip it into a folder you will keep, for example `~/KoiPondExtension`. The
+   browser loads the files from this folder, so do not use a temp folder.
+3. Open `chrome://extensions` (Edge: `edge://extensions`) and turn on
+   **Developer mode** in the top-right.
+4. Click **Load unpacked** and select the unzipped folder — the one that directly
+   contains `manifest.json`.
+5. Open a new tab (`Ctrl+T` / `Cmd+T`).
+
+Chrome will ask to read your browsing history. It is used only for the
+recent-sites row; nothing is stored or sent anywhere. Sites that are already
+shortcuts are skipped, and the row hides when history is unavailable.
+
+Firefox: unzip the same package, open
+`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and
+pick `manifest.json`. Temporary add-ons disappear on restart; use the published
+listing or `web-ext sign` for a permanent install. Safari needs the Xcode
+conversion described in [`extension/README.md`](extension/README.md).
+
+Full update, uninstall, troubleshooting and privacy notes are in
+[`extension/README.md`](extension/README.md), which is also included in the
+release zip.
+
+### With the installer
+
+```bash
+python3 install_homepage.py --extension
+```
+
+It uses the build in `dist/koi-pond-newtab/`, stages a copy in a stable folder
+and prints the load steps. Run `python3 install_homepage.py` without flags to
+choose between the extension and the local homepage (the extension is the
+default). The extension is the main target; the local homepage and
+`install-homepage.sh` below are the fallback for browsers that cannot install a
+new-tab extension.
+
+After publishing, set `EXTENSION_STORE_URL` near the top of
+`install_homepage.py` to the public listing. The installer will then open the
+one-click Chrome Web Store install instead of the unpacked steps.
+
+## One-command installer (Linux, local homepage)
+
+`install-homepage.sh` automates the manual steps in the next section. The Python
+installer does the same with `python3 install_homepage.py --homepage` on Linux,
+macOS and Windows. It scans the machine for supported browsers, lets you pick
+one, copies the page to a stable
 folder, serves it on a loopback-only port, sets the homepage and Home button in that
 browser's own profile settings and points new tabs at the pond. Homepage and Home
 button remain ordinary settings you can change at any time. Chromium-family

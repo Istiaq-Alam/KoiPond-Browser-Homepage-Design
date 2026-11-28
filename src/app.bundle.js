@@ -2793,7 +2793,7 @@
     /* Where the whole block (greeting + search + shortcuts) starts vertically.
        Keep it as one value so the three stay together; the usual column gap
        (with the shortcuts dock's own compensation) handles the spaces inside. */
-    --koi-stack-top: clamp(72px, 24.5vh, 340px);
+    --koi-stack-top: clamp(72px, 21vh, 400px);
     position: fixed;
     top: var(--koi-stack-top);
     left: 50%;
@@ -2816,7 +2816,7 @@
         --koi-stack-gap: 8px;
         /* Follow the same ~quarter-height placement, but never start higher
            than the point that clears the clock on narrow/square windows. */
-        --koi-stack-top: max(clamp(72px, 24.5vh, 340px),
+        --koi-stack-top: max(clamp(72px, 21vh, 400px),
                               calc(10.5vh + 12.7vmin + 10px));
         top: var(--koi-stack-top);
         gap: var(--koi-stack-gap);
@@ -3151,10 +3151,11 @@
     left: -2px;
     z-index: 2;
     display: none;
-    gap: 5px;
-    padding: 7px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
     border: 1px solid rgba(255,255,255,0.28);
-    border-radius: 18px;
+    border-radius: 22px;
     background:
         radial-gradient(130% 160% at 10% -40%, rgba(255,255,255,0.34), rgba(255,255,255,0) 58%),
         linear-gradient(145deg, rgba(235,250,241,0.16), rgba(7,32,33,0.30)),
@@ -3407,30 +3408,108 @@
     DEFAULT_ICONS[item.url] = item.icon;
   });
   var FAVICON_ENDPOINT = "https://www.google.com/s2/favicons?sz=64&domain=";
-  function attachFavicon(mark, url) {
-    if (navigator.onLine === false) return;
-    let host = "";
-    try {
-      host = new URL(url).hostname;
-    } catch (e) {
-      return;
+  function attachFavicon(mark, url, sources) {
+    let candidates;
+    if (Array.isArray(sources)) {
+      candidates = sources.filter(Boolean);
+    } else {
+      if (navigator.onLine === false) return;
+      let host = "";
+      try {
+        host = new URL(url).hostname;
+      } catch (e) {
+        return;
+      }
+      if (!host) return;
+      candidates = [FAVICON_ENDPOINT + encodeURIComponent(host)];
     }
-    if (!host) return;
+    if (!candidates.length) return;
     const img = document.createElement("img");
     img.className = "koi-shortcut-favicon";
     img.alt = "";
     img.decoding = "async";
     img.referrerPolicy = "no-referrer";
-    img.src = FAVICON_ENDPOINT + encodeURIComponent(host);
+    let next = 0;
+    const tryNext = () => {
+      if (next >= candidates.length) {
+        img.remove();
+        mark.classList.remove("has-favicon");
+        return;
+      }
+      img.src = candidates[next++];
+    };
     img.addEventListener("load", () => {
       img.classList.add("loaded");
       mark.classList.add("has-favicon");
     });
-    img.addEventListener("error", () => {
-      img.remove();
-      mark.classList.remove("has-favicon");
-    });
+    img.addEventListener("error", tryNext);
     mark.appendChild(img);
+    tryNext();
+  }
+  var RECENT_LIMIT = 6;
+  var RECENT_FETCH = 24;
+  var RECENT_DAYS = 7;
+  function historyApi() {
+    const root = typeof globalThis === "undefined" ? null : globalThis;
+    if (!root) return null;
+    if (root.chrome && root.chrome.history && typeof root.chrome.history.search === "function") return root.chrome.history;
+    if (root.browser && root.browser.history && typeof root.browser.history.search === "function") return root.browser.history;
+    return null;
+  }
+  function searchHistory(api) {
+    const query = {
+      text: "",
+      startTime: Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1e3,
+      maxResults: RECENT_FETCH
+    };
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (list) => {
+        if (settled) return;
+        settled = true;
+        resolve(Array.isArray(list) ? list : []);
+      };
+      try {
+        const result = api.search(query, finish);
+        if (result && typeof result.then === "function") result.then(finish, () => finish([]));
+      } catch (e) {
+        finish([]);
+      }
+    });
+  }
+  function originOf(url) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return parsed.origin;
+    } catch (e) {
+      return "";
+    }
+  }
+  function recentFromHistory(list) {
+    const seen = /* @__PURE__ */ new Set();
+    const sites = [];
+    list.filter((entry) => entry && typeof entry.url === "string" && originOf(entry.url)).sort((a, b) => (b.lastVisitTime || 0) - (a.lastVisitTime || 0)).forEach((entry) => {
+      const origin = originOf(entry.url);
+      if (seen.has(origin)) return;
+      seen.add(origin);
+      const host = new URL(entry.url).hostname.replace(/^www\./, "");
+      sites.push({
+        name: sanitizeName(entry.title || host, entry.url),
+        url: entry.url
+      });
+    });
+    return sites;
+  }
+  function siteFaviconSources(url) {
+    try {
+      const parsed = new URL(url);
+      const sources = [parsed.origin + "/favicon.ico"];
+      if (parsed.protocol === "http:") sources.push("https://" + parsed.host + "/favicon.ico");
+      return sources;
+    } catch (e) {
+      return [];
+    }
   }
   var CSS5 = `
 #koi-shortcuts {
@@ -3440,6 +3519,7 @@
        all that is needed (the top stack's gap is tuned in src/ui/top-stack.js). */
     --koi-shortcut-gap: 30px;
     margin-top: calc(var(--koi-shortcut-gap) - var(--koi-stack-gap, 0px));
+    --koi-shortcut-size: 44px;
 
     /* A dock, not a second bar: as wide as its tiles, capped by the column. */
     width: max-content;
@@ -3478,7 +3558,29 @@
 }
 .koi-shortcut-grid[hidden],
 .koi-shortcut-form[hidden] { display: none; }
-.koi-shortcut-cell { position: relative; width: 44px; height: 44px; }
+.koi-shortcut-cell {
+    position: relative;
+    width: var(--koi-shortcut-size, 44px);
+    height: var(--koi-shortcut-size, 44px);
+}
+
+/* Second row: sites from the browser's history, separated by a hairline. */
+.koi-recent {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.12);
+}
+.koi-recent[hidden] { display: none; }
+#koi-shortcuts.editing .koi-recent { display: none; }
+.koi-recent-cell {
+    width: var(--koi-shortcut-size, 44px);
+    height: var(--koi-shortcut-size, 44px);
+}
+.koi-shortcut.koi-recent-link { cursor: pointer; touch-action: auto; }
 
 .koi-shortcut {
     width: 100%;
@@ -3700,9 +3802,9 @@
 }
 
 @media (max-width: 480px) {
-    #koi-shortcuts { padding: 7px; border-radius: 21px; }
-    .koi-shortcut-grid { --koi-shortcut-size: 40px; gap: 5px; }
-    .koi-shortcut-cell { width: 40px; height: 40px; }
+    #koi-shortcuts { --koi-shortcut-size: 40px; padding: 7px; border-radius: 21px; }
+    .koi-shortcut-grid { gap: 5px; }
+    .koi-recent { gap: 5px; margin-top: 6px; padding-top: 6px; }
     .koi-shortcut { border-radius: 12px; }
     .koi-shortcut svg { width: 22px; height: 22px; }
 }
@@ -3771,12 +3873,18 @@
     box.setAttribute("aria-label", "Shortcuts");
     const grid = document.createElement("div");
     grid.className = "koi-shortcut-grid";
+    const recentRow = document.createElement("div");
+    recentRow.className = "koi-recent";
+    recentRow.hidden = true;
+    recentRow.setAttribute("role", "navigation");
+    recentRow.setAttribute("aria-label", "Recently browsed");
     const form = document.createElement("form");
     form.className = "koi-shortcut-form";
     form.hidden = true;
     form.setAttribute("novalidate", "");
     form.innerHTML = '<input id="koi-shortcut-name" class="koi-shortcut-field" type="text" name="name" placeholder="Name" aria-label="Shortcut name" autocomplete="off" maxlength="' + MAX_NAME + '"><input id="koi-shortcut-url" class="koi-shortcut-field" type="text" name="url" placeholder="example.com" aria-label="Shortcut address" autocomplete="off" spellcheck="false" inputmode="url"><p class="koi-shortcut-error" role="status" aria-live="polite"></p><div class="koi-shortcut-actions"><button type="button" class="koi-shortcut-cancel">Cancel</button><button type="submit" class="koi-shortcut-save">Add</button></div>';
     box.appendChild(grid);
+    box.appendChild(recentRow);
     box.appendChild(form);
     (ensureTopStack() || document.body).appendChild(box);
     const nameInput = form.querySelector("#koi-shortcut-name");
@@ -3788,6 +3896,8 @@
     let editing = false;
     let dragState = null;
     let suppressClick = false;
+    let recent = [];
+    let recentToken = 0;
     function setError(text) {
       errorEl.textContent = text || "";
       if (text) urlInput.setAttribute("aria-invalid", "true");
@@ -3866,6 +3976,57 @@
       else addButton.current = null;
       const cells = items.length + (hasAdd ? 1 : 0);
       grid.style.setProperty("--koi-shortcut-cols", String(Math.max(1, Math.min(cells, 6))));
+      renderRecent();
+    }
+    function recentTile(site) {
+      const cell = document.createElement("div");
+      cell.className = "koi-recent-cell";
+      const link = document.createElement("a");
+      link.className = "koi-shortcut koi-recent-link";
+      link.href = site.url;
+      link.title = site.name;
+      link.draggable = false;
+      link.setAttribute("aria-label", "Open " + site.name);
+      const mark = document.createElement("span");
+      mark.className = "koi-shortcut-mark";
+      const letter = document.createElement("span");
+      letter.className = "koi-shortcut-letter";
+      letter.setAttribute("aria-hidden", "true");
+      letter.style.setProperty("--koi-shortcut-h", String(hueFor(site.url)));
+      letter.textContent = (site.name.match(/[a-z0-9]/i) || [site.name.charAt(0) || "?"])[0].toUpperCase();
+      mark.appendChild(letter);
+      attachFavicon(mark, site.url, siteFaviconSources(site.url));
+      link.appendChild(mark);
+      cell.appendChild(link);
+      return cell;
+    }
+    function renderRecent() {
+      const taken = /* @__PURE__ */ new Set();
+      items.forEach((item) => {
+        const origin = originOf(item.url);
+        if (origin) taken.add(origin);
+      });
+      const sites = recent.filter((site) => !taken.has(originOf(site.url))).slice(0, RECENT_LIMIT);
+      recentRow.textContent = "";
+      if (!sites.length) {
+        recentRow.hidden = true;
+        return;
+      }
+      sites.forEach((site) => recentRow.appendChild(recentTile(site)));
+      recentRow.hidden = false;
+    }
+    function refreshRecent() {
+      const api = historyApi();
+      if (!api) return;
+      const token = ++recentToken;
+      searchHistory(api).then((list) => {
+        if (token !== recentToken) return;
+        recent = recentFromHistory(list);
+        renderRecent();
+      });
+    }
+    function onVisibility() {
+      if (document.visibilityState === "visible") refreshRecent();
     }
     function beginDrag(event, cell, link) {
       if (editing || dragState) return;
@@ -4050,11 +4211,14 @@
       items = loadItems(settings);
       render();
     });
+    document.addEventListener("visibilitychange", onVisibility);
     render();
+    refreshRecent();
     window.requestAnimationFrame(() => box.classList.add("in"));
     function dispose() {
       offStorage();
       document.removeEventListener("pointerdown", onOutsidePointer);
+      document.removeEventListener("visibilitychange", onVisibility);
       box.remove();
       style.remove();
       releaseTopStack();

@@ -146,10 +146,11 @@ const CSS = `
     left: -2px;
     z-index: 2;
     display: none;
-    gap: 5px;
-    padding: 7px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
     border: 1px solid rgba(255,255,255,0.28);
-    border-radius: 18px;
+    border-radius: 22px;
     background:
         radial-gradient(130% 160% at 10% -40%, rgba(255,255,255,0.34), rgba(255,255,255,0) 58%),
         linear-gradient(145deg, rgba(235,250,241,0.16), rgba(7,32,33,0.30)),

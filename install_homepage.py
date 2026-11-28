@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """
-Koi Pond homepage installer — Linux, macOS and Windows.
+Koi Pond installer — Linux, macOS and Windows.
 
-Scans this machine for supported browsers, lets you pick one, copies the pond
-to a stable install folder, serves it on a loopback HTTP port and points the
-browser's homepage and Home button at it, plus its new-tab page where the
-browser allows that.
+Two modes, asked at startup:
+
+  * New Tab extension (the main target) — uses the built extension in dist/,
+    stages it in a stable folder and walks through loading it from
+    chrome://extensions (or opens the Chrome Web Store listing once
+    EXTENSION_STORE_URL is filled in after publishing).
+  * Local homepage — copies the pond to a stable install folder, serves it on a
+    loopback HTTP port and points the browser's homepage and Home button at it,
+    plus its new-tab page where the browser allows that.
 
 Chromium-family browsers have no user setting for the new-tab URL, so that one
 key is written through a minimal managed policy (a JSON file on Linux, a
@@ -42,6 +47,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -57,6 +63,12 @@ HOME = Path.home()
 DEFAULT_PORT = 8787
 SERVE_NAME = "koi-serve.py"
 MARKER_NAME = ".koi-pond"
+EXTENSION_MARKER = ".koi-extension"
+
+# Fill this in after the first Chrome Web Store upload, for example:
+#   https://chromewebstore.google.com/detail/koi-pond-newtab/<extension-id>
+# While it is empty the extension mode guides the user through "Load unpacked".
+EXTENSION_STORE_URL = ""
 
 # Overridable so the installer can be exercised without touching /etc.
 POLICY_ROOT = Path(os.environ.get("KOI_POLICY_ROOT", "/etc"))
@@ -66,6 +78,7 @@ STATE = {
     "install_dir": None,
     "site_url": "",
     "browser": None,
+    "mode": "extension",
     "server_mode": "",
     "settings_state": "none",
     "new_tab_state": "none",
@@ -2189,21 +2202,31 @@ def windows_run_value():
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
-USAGE = """Koi Pond homepage installer (Linux, macOS, Windows)
+USAGE = """Koi Pond installer (Linux, macOS, Windows)
 
 Usage: python3 install_homepage.py [options]
 
+Modes (asked at startup; extension is the default):
+      --extension    Build/stage the New Tab extension and show the install
+                     steps (or open the store listing once it is published)
+      --homepage     Install the page locally as the browser homepage + server
+
 Options:
-  -b, --browser ID   Skip the picker and use this browser id
+  -b, --browser ID   Skip the picker and use this browser id (homepage mode)
                      (google-chrome, chromium, microsoft-edge, brave,
                      vivaldi, firefox)
   -p, --port N       Loopback port for the local server (default 8787)
   -d, --install-dir  Where to copy the site (default below)
-  -u, --uninstall    Remove the installed files, the local server, restore the
-                     previous homepage and remove the new-tab policy
+  -u, --uninstall    Remove the local homepage install, server and policies
       --dry-run      Show every action without changing anything
   -y, --yes          Accept the final confirmation automatically
   -h, --help         Show this help
+
+Extension mode stages dist/koi-pond-newtab in a stable folder and walks through
+chrome://extensions -> Developer mode -> Load unpacked. Set EXTENSION_STORE_URL
+near the top of this script after publishing to the Chrome Web Store to offer
+the one-click store install instead. The extension keeps working offline and
+requests browsing history only for the recent-sites row.
 
 Homepage and Home button are ordinary profile settings you can change in the
 browser at any time. A tiny loopback-only static server gives the page one
@@ -2227,6 +2250,8 @@ def parse_args(argv):
     parser.add_argument("-b", "--browser", default="")
     parser.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("-d", "--install-dir", default="")
+    parser.add_argument("--extension", action="store_true")
+    parser.add_argument("--homepage", action="store_true")
     parser.add_argument("-u", "--uninstall", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("-y", "--yes", action="store_true")
@@ -2244,6 +2269,8 @@ def parse_args(argv):
     if args.browser and args.browser not in SPECS:
         die("Unknown browser id '%s'. Use one of: %s"
             % (args.browser, ", ".join(BROWSER_ORDER)))
+    if args.extension and args.homepage:
+        die("Choose one mode: --extension or --homepage.")
     return args
 
 
@@ -2253,8 +2280,196 @@ def default_install_dir():
         return local / "KoiPond"
     if IS_MAC:
         return HOME / "Library" / "Application Support" / "KoiPond"
-    xdg = os.environ.get("XDG_DATA_HOME")
-    return (Path(xdg) if xdg else HOME / ".local" / "share") / "koi-pond"
+    xdg = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local" / "share")
+    return xdg / "koi-pond"
+
+
+# ---------------------------------------------------------------------------
+# Mode selection
+# ---------------------------------------------------------------------------
+def choose_mode():
+    """Extension first (the main product), local homepage second."""
+    if ARGS.extension:
+        mode = "extension"
+    elif ARGS.homepage:
+        mode = "homepage"
+    elif sys.stdin.isatty() and sys.stdout.isatty():
+        labels = [
+            "New Tab extension       recommended for every new tab",
+            "Local homepage          browser homepage + Home button",
+        ]
+        picker = Picker(labels, "What should this installer set up?",
+                        STATE["banner_art"], STATE["banner_lines"])
+        index = picker.run()
+        if index is None:
+            say("\n  Nothing was changed.")
+            raise SystemExit(0)
+        mode = "extension" if index == 0 else "homepage"
+    else:
+        mode = "extension"
+        note("No terminal: using the New Tab extension mode (--homepage for the local page).")
+
+    STATE["mode"] = mode
+    ok("Mode: " + ("New Tab extension" if mode == "extension" else "Local homepage"))
+
+
+# ---------------------------------------------------------------------------
+# Extension mode
+# ---------------------------------------------------------------------------
+def default_extension_dir():
+    if IS_WIN:
+        local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+        return local / "KoiPondExtension"
+    if IS_MAC:
+        return HOME / "Library" / "Application Support" / "KoiPondExtension"
+    xdg = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local" / "share")
+    return xdg / "koi-pond-extension"
+
+
+def extension_dest():
+    """KOI_EXTENSION_DIR lets the installer be tested without touching $HOME."""
+    override = os.environ.get("KOI_EXTENSION_DIR")
+    if override:
+        return Path(override).expanduser().resolve()
+    return default_extension_dir()
+
+
+def extension_build_dir():
+    return SCRIPT_DIR / "dist" / "koi-pond-newtab"
+
+
+def extension_version(build):
+    try:
+        data = json.loads((build / "manifest.json").read_text(encoding="utf-8"))
+        return str(data.get("version") or "unknown")
+    except (OSError, ValueError):
+        return "unknown"
+
+
+def ensure_extension_build():
+    build = extension_build_dir()
+    if (build / "manifest.json").is_file():
+        ok("Using the extension build in %s." % build)
+        return build
+
+    builder = SCRIPT_DIR / "tools" / "build-extension.py"
+    if not builder.is_file():
+        die("The extension build is missing and tools/build-extension.py was not found.")
+    step("Building the extension")
+    note("The first build may fetch esbuild with npx.")
+    try:
+        result = subprocess.run([sys.executable, str(builder)], cwd=str(SCRIPT_DIR))
+    except OSError as exc:
+        die("Could not run the extension builder (%s)." % exc)
+    if result.returncode != 0 or not (build / "manifest.json").is_file():
+        die("The extension build failed. Run: python3 tools/build-extension.py")
+    ok("Extension built.")
+    return build
+
+
+def stage_extension(build):
+    dest = extension_dest()
+    if ARGS.dry_run:
+        note("[dry-run] would copy %s to %s" % (build, dest))
+        return dest
+    if dest.exists() and not dest.is_dir():
+        die("%s exists and is not a folder. Choose another path with KOI_EXTENSION_DIR." % dest)
+    if dest.exists():
+        if not (dest / EXTENSION_MARKER).is_file() and any(dest.iterdir()):
+            die("%s already exists and was not created by this installer. "
+                "Choose another folder with KOI_EXTENSION_DIR." % dest)
+        shutil.rmtree(dest)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(build, dest)
+        (dest / EXTENSION_MARKER).write_text(
+            "Staged by install_homepage.py\n", encoding="utf-8")
+    except OSError as exc:
+        die("Could not stage the extension in %s (%s)." % (dest, exc))
+    ok("Extension staged at %s." % dest)
+    return dest
+
+
+def open_extensions_page():
+    found = [entry for entry in scan_browsers()
+             if SPECS[entry["id"]]["kind"] == "chromium" and entry["bin"]]
+    if not found:
+        note("No Chromium browser was detected; open chrome://extensions by hand.")
+        return False
+    entry = found[0]
+    kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
+    try:
+        subprocess.Popen([entry["bin"], "chrome://extensions/"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **kwargs)
+    except OSError:
+        note("Could not open %s; open chrome://extensions by hand." % entry["bin"])
+        return False
+    ok("Opened chrome://extensions in %s." % SPECS[entry["id"]]["name"])
+    return True
+
+
+def install_extension():
+    step("Preparing the New Tab extension")
+    build = extension_build_dir()
+    has_build = (build / "manifest.json").is_file()
+    if has_build:
+        ok("Using the extension build in %s." % build)
+    elif ARGS.dry_run:
+        note("[dry-run] would build the extension with tools/build-extension.py")
+    else:
+        build = ensure_extension_build()
+        has_build = True
+
+    version = extension_version(build) if has_build else "unknown"
+    dest = stage_extension(build) if has_build else extension_dest()
+    store = EXTENSION_STORE_URL.strip()
+
+    step("Extension ready")
+    panel_top("Koi Pond New Tab extension")
+    if store:
+        pad_line("Store        " + store)
+    pad_line("Version      " + version)
+    pad_line("Build folder " + str(dest))
+    panel_bottom()
+    say("")
+
+    if store:
+        note("Install from the Chrome Web Store: Add to Chrome, confirm, then open a new tab.")
+    else:
+        note("The Chrome Web Store listing is not set in this script yet.")
+        note("After publishing, set EXTENSION_STORE_URL near the top of this script.")
+        note("For now, load the staged build below (it stays usable until removed).")
+        say("")
+
+    panel_top("Load the unpacked build")
+    pad_line("Chrome / Edge / Brave  chrome://extensions")
+    pad_line("  1. Turn on Developer mode.")
+    pad_line("  2. Load unpacked -> %s" % dest)
+    pad_line("  3. Open a new tab (Ctrl/Cmd+T).")
+    pad_line("Firefox                about:debugging#/runtime/this-firefox")
+    pad_line("  Load Temporary Add-on -> manifest.json in the build folder.")
+    panel_bottom()
+    say("")
+    note("Chrome asks for browsing history; it is used only for the recent-sites row.")
+    note("If the extension was already loaded, click Reload on its card after staging.")
+    note("To remove it: remove it in chrome://extensions, then delete %s" % dest)
+
+    if store and not ARGS.dry_run:
+        try:
+            webbrowser.open(store)
+        except Exception:
+            pass
+    if not ARGS.dry_run and not ARGS.yes and sys.stdin.isatty():
+        say("")
+        try:
+            answer = input("  {0}Open chrome://extensions now?{1} [y/N]: ".format(C.bold, C.reset))
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer.strip().lower() in ("y", "yes"):
+            open_extensions_page()
+    if ARGS.dry_run:
+        note("[dry-run] nothing was changed.")
 
 
 def main(argv=None):
@@ -2273,6 +2488,11 @@ def main(argv=None):
     banner_art, banner_lines = render_banner()
     STATE["banner_art"] = banner_art
     STATE["banner_lines"] = banner_lines
+
+    choose_mode()
+    if STATE["mode"] == "extension":
+        install_extension()
+        return 0
 
     check_requirements()
     choose_browser()

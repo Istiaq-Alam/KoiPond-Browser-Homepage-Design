@@ -14,7 +14,8 @@
  * where the centred bar would run underneath it.
  *
  * The whole block now sits in the open water below the top edge — roughly a
- * quarter of the viewport down — rather than hugging the top. On narrow and
+ * fifth of the viewport down — rather than hugging the top. The recent-sites
+ * row adds height under the dock, so the extra room is reserved here. On narrow and
  * square-ish viewports it is pushed further down only if the clock needs the
  * room:
  *   top = max(24.5% of the height,
@@ -32,7 +33,7 @@ const CSS = `
     /* Where the whole block (greeting + search + shortcuts) starts vertically.
        Keep it as one value so the three stay together; the usual column gap
        (with the shortcuts dock's own compensation) handles the spaces inside. */
-    --koi-stack-top: clamp(72px, 24.5vh, 340px);
+    --koi-stack-top: clamp(72px, 21vh, 400px);
     position: fixed;
     top: var(--koi-stack-top);
     left: 50%;
@@ -55,7 +56,7 @@ const CSS = `
         --koi-stack-gap: 8px;
         /* Follow the same ~quarter-height placement, but never start higher
            than the point that clears the clock on narrow/square windows. */
-        --koi-stack-top: max(clamp(72px, 24.5vh, 340px),
+        --koi-stack-top: max(clamp(72px, 21vh, 400px),
                               calc(10.5vh + 12.7vmin + 10px));
         top: var(--koi-stack-top);
         gap: var(--koi-stack-gap);

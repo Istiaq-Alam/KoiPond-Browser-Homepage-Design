@@ -77,26 +77,121 @@ DEFAULTS.forEach(item => { DEFAULT_ICONS[item.url] = item.icon; });
  * connection to try. Change this URL to use another favicon service. */
 const FAVICON_ENDPOINT = 'https://www.google.com/s2/favicons?sz=64&domain=';
 
-function attachFavicon(mark, url) {
-    if (navigator.onLine === false) return;
-    let host = '';
-    try { host = new URL(url).hostname; } catch (e) { return; }
-    if (!host) return;
+function attachFavicon(mark, url, sources) {
+    let candidates;
+    if (Array.isArray(sources)) {
+        candidates = sources.filter(Boolean);
+    } else {
+        if (navigator.onLine === false) return;
+        let host = '';
+        try { host = new URL(url).hostname; } catch (e) { return; }
+        if (!host) return;
+        candidates = [FAVICON_ENDPOINT + encodeURIComponent(host)];
+    }
+    if (!candidates.length) return;
+
     const img = document.createElement('img');
     img.className = 'koi-shortcut-favicon';
     img.alt = '';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
-    img.src = FAVICON_ENDPOINT + encodeURIComponent(host);
+    let next = 0;
+    const tryNext = () => {
+        if (next >= candidates.length) {
+            img.remove();
+            mark.classList.remove('has-favicon');   // the letter becomes visible again
+            return;
+        }
+        img.src = candidates[next++];
+    };
     img.addEventListener('load', () => {
         img.classList.add('loaded');
         mark.classList.add('has-favicon');
     });
-    img.addEventListener('error', () => {
-        img.remove();
-        mark.classList.remove('has-favicon');   // the letter becomes visible again
-    });
+    img.addEventListener('error', tryNext);
     mark.appendChild(img);
+    tryNext();
+}
+
+/* ── Recently browsed ──
+ * Browser history is a privileged API: only the extension build can read it.
+ * The page simply leaves the row hidden when chrome/browser.history is absent,
+ * so the dock still works as a plain shortcut list on the website. */
+const RECENT_LIMIT = 6;
+const RECENT_FETCH = 24;
+const RECENT_DAYS = 7;
+
+function historyApi() {
+    const root = typeof globalThis === 'undefined' ? null : globalThis;
+    if (!root) return null;
+    if (root.chrome && root.chrome.history && typeof root.chrome.history.search === 'function') return root.chrome.history;
+    if (root.browser && root.browser.history && typeof root.browser.history.search === 'function') return root.browser.history;
+    return null;
+}
+
+/** Callback and promise forms, so Chrome and Firefox both work. */
+function searchHistory(api) {
+    const query = {
+        text: '',
+        startTime: Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000,
+        maxResults: RECENT_FETCH
+    };
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = list => {
+            if (settled) return;
+            settled = true;
+            resolve(Array.isArray(list) ? list : []);
+        };
+        try {
+            const result = api.search(query, finish);
+            if (result && typeof result.then === 'function') result.then(finish, () => finish([]));
+        } catch (e) {
+            finish([]);
+        }
+    });
+}
+
+function originOf(url) {
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        return parsed.origin;
+    } catch (e) {
+        return '';
+    }
+}
+
+/** One entry per site, newest first, http(s) only. */
+function recentFromHistory(list) {
+    const seen = new Set();
+    const sites = [];
+    list
+        .filter(entry => entry && typeof entry.url === 'string' && originOf(entry.url))
+        .sort((a, b) => (b.lastVisitTime || 0) - (a.lastVisitTime || 0))
+        .forEach(entry => {
+            const origin = originOf(entry.url);
+            if (seen.has(origin)) return;
+            seen.add(origin);
+            const host = new URL(entry.url).hostname.replace(/^www\./, '');
+            sites.push({
+                name: sanitizeName(entry.title || host, entry.url),
+                url: entry.url
+            });
+        });
+    return sites;
+}
+
+/** The site's own icon, never a third-party favicon lookup for history. */
+function siteFaviconSources(url) {
+    try {
+        const parsed = new URL(url);
+        const sources = [parsed.origin + '/favicon.ico'];
+        if (parsed.protocol === 'http:') sources.push('https://' + parsed.host + '/favicon.ico');
+        return sources;
+    } catch (e) {
+        return [];
+    }
 }
 
 const CSS = `
@@ -107,6 +202,7 @@ const CSS = `
        all that is needed (the top stack's gap is tuned in src/ui/top-stack.js). */
     --koi-shortcut-gap: 30px;
     margin-top: calc(var(--koi-shortcut-gap) - var(--koi-stack-gap, 0px));
+    --koi-shortcut-size: 44px;
 
     /* A dock, not a second bar: as wide as its tiles, capped by the column. */
     width: max-content;
@@ -145,7 +241,29 @@ const CSS = `
 }
 .koi-shortcut-grid[hidden],
 .koi-shortcut-form[hidden] { display: none; }
-.koi-shortcut-cell { position: relative; width: 44px; height: 44px; }
+.koi-shortcut-cell {
+    position: relative;
+    width: var(--koi-shortcut-size, 44px);
+    height: var(--koi-shortcut-size, 44px);
+}
+
+/* Second row: sites from the browser's history, separated by a hairline. */
+.koi-recent {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.12);
+}
+.koi-recent[hidden] { display: none; }
+#koi-shortcuts.editing .koi-recent { display: none; }
+.koi-recent-cell {
+    width: var(--koi-shortcut-size, 44px);
+    height: var(--koi-shortcut-size, 44px);
+}
+.koi-shortcut.koi-recent-link { cursor: pointer; touch-action: auto; }
 
 .koi-shortcut {
     width: 100%;
@@ -367,9 +485,9 @@ const CSS = `
 }
 
 @media (max-width: 480px) {
-    #koi-shortcuts { padding: 7px; border-radius: 21px; }
-    .koi-shortcut-grid { --koi-shortcut-size: 40px; gap: 5px; }
-    .koi-shortcut-cell { width: 40px; height: 40px; }
+    #koi-shortcuts { --koi-shortcut-size: 40px; padding: 7px; border-radius: 21px; }
+    .koi-shortcut-grid { gap: 5px; }
+    .koi-recent { gap: 5px; margin-top: 6px; padding-top: 6px; }
     .koi-shortcut { border-radius: 12px; }
     .koi-shortcut svg { width: 22px; height: 22px; }
 }
@@ -449,6 +567,12 @@ export function createShortcuts() {
     const grid = document.createElement('div');
     grid.className = 'koi-shortcut-grid';
 
+    const recentRow = document.createElement('div');
+    recentRow.className = 'koi-recent';
+    recentRow.hidden = true;
+    recentRow.setAttribute('role', 'navigation');
+    recentRow.setAttribute('aria-label', 'Recently browsed');
+
     const form = document.createElement('form');
     form.className = 'koi-shortcut-form';
     form.hidden = true;
@@ -466,6 +590,7 @@ export function createShortcuts() {
         '</div>';
 
     box.appendChild(grid);
+    box.appendChild(recentRow);
     box.appendChild(form);
     (ensureTopStack() || document.body).appendChild(box);
 
@@ -479,6 +604,8 @@ export function createShortcuts() {
     let editing = false;
     let dragState = null;
     let suppressClick = false;
+    let recent = [];
+    let recentToken = 0;
 
     function setError(text) {
         errorEl.textContent = text || '';
@@ -566,6 +693,69 @@ export function createShortcuts() {
         else addButton.current = null;
         const cells = items.length + (hasAdd ? 1 : 0);
         grid.style.setProperty('--koi-shortcut-cols', String(Math.max(1, Math.min(cells, 6))));
+        renderRecent();
+    }
+
+    /* ── Recently browsed row ── */
+
+    function recentTile(site) {
+        const cell = document.createElement('div');
+        cell.className = 'koi-recent-cell';
+
+        const link = document.createElement('a');
+        link.className = 'koi-shortcut koi-recent-link';
+        link.href = site.url;
+        link.title = site.name;
+        link.draggable = false;
+        link.setAttribute('aria-label', 'Open ' + site.name);
+
+        const mark = document.createElement('span');
+        mark.className = 'koi-shortcut-mark';
+        const letter = document.createElement('span');
+        letter.className = 'koi-shortcut-letter';
+        letter.setAttribute('aria-hidden', 'true');
+        letter.style.setProperty('--koi-shortcut-h', String(hueFor(site.url)));
+        letter.textContent = (site.name.match(/[a-z0-9]/i) || [site.name.charAt(0) || '?'])[0].toUpperCase();
+        mark.appendChild(letter);
+        attachFavicon(mark, site.url, siteFaviconSources(site.url));
+        link.appendChild(mark);
+
+        cell.appendChild(link);
+        return cell;
+    }
+
+    function renderRecent() {
+        const taken = new Set();
+        items.forEach(item => {
+            const origin = originOf(item.url);
+            if (origin) taken.add(origin);
+        });
+        const sites = recent
+            .filter(site => !taken.has(originOf(site.url)))
+            .slice(0, RECENT_LIMIT);
+
+        recentRow.textContent = '';
+        if (!sites.length) {
+            recentRow.hidden = true;
+            return;
+        }
+        sites.forEach(site => recentRow.appendChild(recentTile(site)));
+        recentRow.hidden = false;
+    }
+
+    function refreshRecent() {
+        const api = historyApi();
+        if (!api) return;                 // plain page: no history access, keep the row hidden
+        const token = ++recentToken;
+        searchHistory(api).then(list => {
+            if (token !== recentToken) return;
+            recent = recentFromHistory(list);
+            renderRecent();
+        });
+    }
+
+    function onVisibility() {
+        if (document.visibilityState === 'visible') refreshRecent();
     }
 
     /* ── Drag to reorder ──
@@ -775,12 +965,15 @@ export function createShortcuts() {
         render();
     });
 
+    document.addEventListener('visibilitychange', onVisibility);
     render();
+    refreshRecent();
     window.requestAnimationFrame(() => box.classList.add('in'));
 
     function dispose() {
         offStorage();
         document.removeEventListener('pointerdown', onOutsidePointer);
+        document.removeEventListener('visibilitychange', onVisibility);
         box.remove();
         style.remove();
         releaseTopStack();
