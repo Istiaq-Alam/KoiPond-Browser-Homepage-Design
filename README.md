@@ -63,6 +63,9 @@ unpacked steps.
   [python.org](https://www.python.org/downloads/) if needed.
 - **Internet access for the first run.** The installer fetches the project from
   GitHub. Git, Node.js and unzip tools are not required.
+- **`curl` on macOS/Linux** (preinstalled on macOS and most Linux distributions)
+  or **PowerShell** on Windows. On a minimal Linux install without curl, install
+  curl first.
 - A modern Chromium browser or Firefox. The extension mode needs no administrator
   rights.
 
