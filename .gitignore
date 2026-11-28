@@ -8,3 +8,4 @@ skill-instructions.md
 skills-lock.json
 .mcp.json
 __pycache__
+dist/
