@@ -224,7 +224,7 @@
 			}
 		}
 	},
-	"preview" : "preview.gif",
+	"preview" : "assets/preview.gif",
 	"ratingsex" : "none",
 	"ratingviolence" : "none",
 	"tags" : [ "Relaxing" ],

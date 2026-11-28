@@ -35,7 +35,12 @@ import { createGreeting } from './ui/greeting.js';
 import { createSearchBar } from './ui/search-bar.js';
 import { createShortcuts } from './ui/shortcuts.js';
 import { createFirstRun } from './ui/first-run.js';
+import { installExtensionSwitch } from './ui/extension-switch.js';
 import { registerBuiltins } from './builtins.js';
+
+// Install the master switch before the pond and its UI are assembled, so an
+// extension that was turned off does not flash the pond first.
+installExtensionSwitch();
 
 export function createPondApp(canvas) {
     const config = createSettings();

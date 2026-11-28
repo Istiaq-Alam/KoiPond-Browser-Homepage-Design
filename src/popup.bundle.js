@@ -1,6 +1,10 @@
 (() => {
   // src/core/settings.js
   var DEFAULT_SETTINGS = {
+    // Master switch for the extension's new-tab experience. Off shows a small
+    // paused page so the switch can always be turned back on; Chrome does not
+    // allow an extension to re-enable itself after disabling itself.
+    extensionEnabled: true,
     // Nobody calls wallpaperPropertyListener in a plain browser, so the defaults
     // have to look right on their own. The time this was set to 0, the page was
     // nothing but an empty pond — the host pushes real values, but a default is
@@ -216,7 +220,7 @@
 #koi-settings-panel .actions button:hover { color: var(--koi-ink, #f1efdf); border-color: var(--koi-accent, #d88796); }
 `;
   var GEAR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a1.7 1.7 0 0 0 .35 1.9l.05.05a2 2 0 1 1-2.9 2.9l-.05-.05a1.7 1.7 0 0 0-1.9-.35 1.7 1.7 0 0 0-1 1.55V19a2 2 0 1 1-4 0v-.08a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.9.35l-.05.05a2 2 0 1 1-2.9-2.9l.05-.05a1.7 1.7 0 0 0 .35-1.9 1.7 1.7 0 0 0-1.55-1H5a2 2 0 1 1 0-4h.08A1.7 1.7 0 0 0 6.63 8.2a1.7 1.7 0 0 0-.35-1.9l-.05-.05a2 2 0 1 1 2.9-2.9l.05.05a1.7 1.7 0 0 0 1.9.35H11a1.7 1.7 0 0 0 1-1.55V2a2 2 0 1 1 4 0v.08a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.9-.35l.05-.05a2 2 0 1 1 2.9 2.9l-.05.05a1.7 1.7 0 0 0-.35 1.9V8a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.08a1.7 1.7 0 0 0-1.52 1z"/></svg>';
-  function createSettingsPanel({ config: config2 }) {
+  function createSettingsPanel({ config }) {
     if (typeof document === "undefined") return () => {
     };
     if (window.__koiSettingsPanel) return window.__koiSettingsPanel.dispose;
@@ -230,12 +234,12 @@
     gear.title = "Settings";
     gear.innerHTML = GEAR_SVG;
     document.body.appendChild(gear);
-    const panel2 = document.createElement("div");
-    panel2.id = "koi-settings-panel";
+    const panel = document.createElement("div");
+    panel.id = "koi-settings-panel";
     const title = document.createElement("h2");
     title.textContent = "Pond Settings";
-    panel2.appendChild(title);
-    document.body.appendChild(panel2);
+    panel.appendChild(title);
+    document.body.appendChild(panel);
     const controls = {};
     FIELDS.forEach((spec) => {
       const configKey = spec.key;
@@ -276,7 +280,7 @@
         row.appendChild(lab);
         row.appendChild(input);
       }
-      panel2.appendChild(row);
+      panel.appendChild(row);
       controls[configKey] = { input, spec };
       function commit() {
         let v = spec.type === "bool" ? input.checked : spec.type === "text" ? input.value : spec.type === "select" && spec.valueType === "string" ? input.value : Number(input.value);
@@ -290,15 +294,15 @@
       input.addEventListener("change", commit);
     });
     function updateSubRows() {
-      const dayCycleOn = config2.dayCycle !== false;
-      panel2.querySelectorAll(".row.sub").forEach((r) => {
+      const dayCycleOn = config.dayCycle !== false;
+      panel.querySelectorAll(".row.sub").forEach((r) => {
         r.style.opacity = dayCycleOn ? "" : "0.4";
       });
     }
     function refresh() {
       for (const key in controls) {
         const { input, spec } = controls[key];
-        const v = config2[key];
+        const v = config[key];
         if (v === void 0) continue;
         if (spec.type === "bool") input.checked = !!v;
         else {
@@ -315,14 +319,14 @@
       updateSubRows();
     }
     function open() {
-      panel2.classList.add("open");
+      panel.classList.add("open");
       refresh();
     }
     function close() {
-      panel2.classList.remove("open");
+      panel.classList.remove("open");
     }
     function toggle() {
-      panel2.classList.contains("open") ? close() : open();
+      panel.classList.contains("open") ? close() : open();
     }
     gear.addEventListener("click", toggle);
     const resetBtn = document.createElement("button");
@@ -335,18 +339,18 @@
       location.reload();
     });
     actions.appendChild(resetBtn);
-    panel2.appendChild(actions);
+    panel.appendChild(actions);
     refresh();
     const prevApply = window.wallpaperPropertyListener && window.wallpaperPropertyListener.applyUserProperties;
     if (window.wallpaperPropertyListener && prevApply) {
       window.wallpaperPropertyListener.applyUserProperties = function(props) {
         prevApply(props);
-        if (panel2.classList.contains("open")) refresh();
+        if (panel.classList.contains("open")) refresh();
       };
     }
     function dispose() {
       gear.remove();
-      panel2.remove();
+      panel.remove();
       style.remove();
       delete window.__koiSettingsPanel;
     }
@@ -361,10 +365,27 @@
   }
 
   // src/popup.js
-  var config = { ...createSettings(), ...readSettings() };
-  createSettingsPanel({ config });
-  var panel = document.getElementById("koi-settings-panel");
+  function initMasterToggle() {
+    const toggle = document.getElementById("koi-extension-enabled");
+    if (!toggle) return;
+    const sync = () => {
+      toggle.checked = readSettings().extensionEnabled !== false;
+      toggle.setAttribute("aria-checked", String(toggle.checked));
+    };
+    sync();
+    toggle.addEventListener("change", () => {
+      const next = writeSettings({ extensionEnabled: toggle.checked });
+      if (!next) toggle.checked = !toggle.checked;
+      toggle.setAttribute("aria-checked", String(toggle.checked));
+    });
+  }
+  initMasterToggle();
   var mount = document.getElementById("koi-popup-settings");
-  if (panel && mount) mount.appendChild(panel);
-  if (window.__koiSettingsPanel) window.__koiSettingsPanel.open();
+  if (mount) {
+    const config = { ...createSettings(), ...readSettings() };
+    createSettingsPanel({ config });
+    const panel = document.getElementById("koi-settings-panel");
+    if (panel) mount.appendChild(panel);
+    if (window.__koiSettingsPanel) window.__koiSettingsPanel.open();
+  }
 })();

@@ -42,7 +42,7 @@ PACKAGE_NAME = "koi-pond-browser-homepage"
 EXTENSION_FILES = ("manifest.json", "README.md", "popup.html", "popup.css",
                    "options.html")
 SITE_FILES = ("style.css", "theme.js", "koishape.js", "watergl.js", "CREDITS")
-ASSET_IGNORE = ("og-image.jpg", "fonts")
+ASSET_IGNORE = ("og-image.jpg", "fonts", "preview.gif")
 PAGE_TITLE = "KoiPond-Browser-Homepage"
 BUNDLE = ROOT / "src" / "app.bundle.js"
 POPUP_BUNDLE = ROOT / "src" / "popup.bundle.js"

@@ -3,7 +3,7 @@
 A quiet koi pond for your browser's new tab. It keeps moving while you do
 something else.
 
-![Koi pond extension new tab with search, shortcut icons and recently visited sites](preview.gif)
+![Koi pond extension new tab with search, shortcut icons and recently visited sites](assets/preview.gif)
 
 ## Install
 
@@ -75,6 +75,10 @@ detail on updates, privacy, Firefox and Safari is in
 
 The extension icon opens the **website customizer** (the same panel as the gear
 in the page's bottom-left). The extension's **Options** page links to it too.
+The popup and Options page also have a **KoiPond on new tabs** switch at the top.
+Turning it off pauses the pond and shows a small off screen; **Turn on the pond**
+brings it back. Chrome keeps the extension installed while paused, because an
+extension cannot re-enable itself after disabling itself.
 
 To choose between the extension and the local homepage interactively, remove
 `--extension` from the command. The extension is the default. When the Chrome
@@ -122,9 +126,10 @@ unzipped folder.
 If you prefer to manage the files yourself and a release has been published,
 download `koi-pond-browser-homepage-<version>.zip` from the
 [Releases page](https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/releases),
-unzip it into a folder you will keep, then use **Load unpacked** (Chrome/Edge) or
-**Load Temporary Add-on…** (Firefox) as described above. The browser loads from
-that folder, so do not delete or move it afterwards.
+unzip it into a folder you will keep, then use **Load unpacked** (Chrome,
+Chromium, Edge, Brave or Vivaldi) or **Load Temporary Add-on…** (Firefox) as
+described above. The browser loads from that folder, so do not delete or move it
+afterwards.
 
 The zip can also be built locally:
 
@@ -144,7 +149,8 @@ koi, and they scatter when you come too close.
 
 Everything (scripts, pond art, light texture, baked leaf/petal sprites and the
 pre-compiled bundle) is included, so the page works offline. The only optional
-network requests are site favicons for shortcuts and the extension's recent row.
+network requests are favicon lookups for custom shortcuts and the extension's
+recent row.
 
 ## Features
 
@@ -165,15 +171,15 @@ network requests are site favicons for shortcuts and the extension's recent row.
   remembered between visits.
 - **Shortcuts** — a compact glass dock under the search bar with icon-only links
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
-  `+` tile, drag tiles to reorder them, and custom links use the site's favicon
+  `+` tile, drag tiles to reorder them, and custom links use a favicon lookup
   with a coloured initial as the offline fallback. In the extension, a second row
   shows up to six sites from the last week of browsing history, using each
   site's cached browser favicon; sites already in the shortcuts are skipped. The
   plain page hides that row because browsers do not expose history to websites.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. The extension toolbar
-  icon and the extension Options page open the same customizer. Values are saved
-  in the browser's `localStorage` and survive reloads.
+  icon opens the same customizer, and the Options page links to it. Values are
+  saved in the browser's `localStorage` and survive reloads.
 
 ## Try the page without installing
 
@@ -290,12 +296,14 @@ If you do not want to run the installer:
 | `index.html?weather=rain` | Start with rain |
 | `index.html?weather=clear` | Start clear |
 | `index.html?debug` | Expose the app object as `window.__pondDebug` for inspection |
-| `index.html?settings=1` | Open the website customizer immediately |
+| `index.html?settings=1` | Open the website customizer immediately (when KoiPond is on) |
 
 ## Settings
 
-Open the gear in the bottom-left corner, the extension's toolbar icon, or the
-extension's Options page — all three show the same website customizer:
+Open the gear in the bottom-left corner or the extension's toolbar icon to use
+the website customizer. The extension's Options page links to the same
+customizer and has the **KoiPond on new tabs** master switch at the top, as does
+the popup.
 
 - Show Clock
 - Clock Format: 24-hour (`13:30`) or 12-hour (`1:30 PM`)
@@ -324,6 +332,9 @@ defaults** reloads the page and clears them.
 - **Chrome still shows its own new tab.** Make sure the extension is enabled,
   reload it on `chrome://extensions`, and open a new tab. If it was just loaded,
   the browser may need a restart.
+- **The pond is paused.** Open the toolbar popup or the extension's Options page
+  and turn on **KoiPond on new tabs**. The paused screen's **Turn on the pond**
+  button does the same thing.
 - **The recent-sites row is empty.** It needs the browsing-history permission and
   some history for the last seven days. It is intentionally hidden on the plain
   page and when the extension cannot read history.
@@ -347,7 +358,8 @@ style.css               full-screen layout and loading background
 theme.js                visual tokens: colours, light, water, clock, UI palette
 koishape.js             single source of truth for koi body/fin/eye geometry
 watergl.js              WebGL caustics and ripple generators
-preview.gif             the preview above
+assets/favicon.ico      site icon
+assets/preview.gif      the preview above
 project.json            Wallpaper Engine / Workshop metadata
 assets/                 pond background, light texture, baked idle sprites
 install_homepage.py     cross-platform installer (extension or local homepage)

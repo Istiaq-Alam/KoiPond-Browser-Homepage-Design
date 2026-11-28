@@ -48,14 +48,20 @@ Temporary Add-on** instead.
 
 ## Website customizer
 
-The customizer is the same in all three places:
+The same customizer is reachable in three places:
 
 - the gear in the pond's **bottom-left** corner;
 - the **toolbar icon** → popup (the full website customizer);
 - the extension's **Options** page → "Open website customizer".
 
-The page can also be opened directly at `index.html?settings=1`; the customizer
-opens automatically and the first-run welcome stays out of the way.
+The toolbar popup and Options page have a **KoiPond on new tabs** switch at the
+top. Turning it off pauses the pond on new tabs and shows a small off screen
+with a **Turn on the pond** button. The extension stays installed while paused
+because Chrome cannot re-enable an extension that disabled itself.
+
+The page can also be opened directly at `index.html?settings=1`; when KoiPond
+is on, the customizer opens automatically and the first-run welcome stays out of
+the way.
 
 It controls your name, clock and time zone, daylight, leaves/petals, caustics,
 feeding, shy fish, fish count/size/speed, water hue, ripple strength and weather.
@@ -87,7 +93,10 @@ extensions, so the recent-sites row stays hidden there.
 - The pond asks for your name once. It is used for the greeting and stored in
   the extension's own `localStorage`. You can change or clear it later in the
   customizer.
-- The gear, toolbar popup and Options page all expose the same controls.
+- **KoiPond on new tabs** at the top of the popup and Options page turns the
+  pond page on or off. Off shows a paused screen with a turn-on button.
+- The gear and toolbar popup expose the same controls; the Options page links
+  to the customizer and has the master on/off switch.
 - Shortcuts default to YouTube, Gmail, Drive, Gemini and Google Meet. Use the `+`
   tile to add a site, hover a tile to remove it, and drag to reorder.
 - Under the shortcuts, the recent row shows up to six sites from the last seven
@@ -139,6 +148,12 @@ fresh folder and load that.
 Check that the extension is enabled and that no other new-tab extension is
 enabled at the same time.
 
+**The pond is paused or the new tab is mostly empty**
+Turn on **KoiPond on new tabs** in the toolbar popup or Options page. The paused
+screen's **Turn on the pond** button does the same. This is different from the
+extension's Chrome-level enabled switch; the in-extension switch leaves the
+extension installed so it can be turned back on.
+
 **The toolbar icon does not open the customizer**
 Reload the extension on `chrome://extensions`. The popup needs the `popup.html`,
 `popup.css` and `popup.js` files from the package; keep the folder intact.
@@ -173,8 +188,8 @@ vertical menu. The choice is remembered.
 - No analytics, accounts, ads or remote code.
 
 The store privacy questionnaire should say that browsing history is read
-locally for the recent-sites feature, and that nothing is collected or
-transmitted.
+locally for the recent-sites feature, that the `favicon` permission only supplies
+the cached site icons, and that nothing is collected or transmitted.
 
 ## Package contents
 

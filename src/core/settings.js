@@ -1,4 +1,9 @@
 export const DEFAULT_SETTINGS = {
+    // Master switch for the extension's new-tab experience. Off shows a small
+    // paused page so the switch can always be turned back on; Chrome does not
+    // allow an extension to re-enable itself after disabling itself.
+    extensionEnabled: true,
+
     // Nobody calls wallpaperPropertyListener in a plain browser, so the defaults
     // have to look right on their own. The time this was set to 0, the page was
     // nothing but an empty pond — the host pushes real values, but a default is

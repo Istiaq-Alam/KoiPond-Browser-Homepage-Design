@@ -957,7 +957,7 @@ def remove_legacy_policy():
 # ---------------------------------------------------------------------------
 def install_items():
     return ["index.html", "style.css", "theme.js", "koishape.js", "watergl.js",
-            "project.json", "favicon.ico", "site.webmanifest", "assets", "src"]
+            "project.json", "site.webmanifest", "assets", "src"]
 
 
 def install_files():
