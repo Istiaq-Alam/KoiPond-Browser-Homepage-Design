@@ -3423,6 +3423,7 @@
 
 #koi-welcome-card {
     position: relative;
+    overflow: hidden;
     width: min(408px, 100%);
     max-width: 100%;
     box-sizing: border-box;
@@ -3456,6 +3457,34 @@
         transform 0.46s cubic-bezier(0.2, 0.92, 0.24, 1);
     will-change: transform, opacity;
 }
+
+/* Caustics: the bright mesh light makes on a pond floor, drifting slowly across
+ * the glass. Two ring layers at different scales run against each other, so the
+ * pattern never repeats in step, and the whole thing is screen-blended at low
+ * opacity \u2014 it should be felt more than seen. The layer is oversized and clipped
+ * by the card's rounded box, so no edge of it ever shows. */
+#koi-welcome-card::before {
+    content: '';
+    position: absolute;
+    inset: -55%;
+    z-index: 0;
+    pointer-events: none;
+    background:
+        repeating-radial-gradient(circle at 34% 30%, rgba(232, 255, 248, 0.22) 0 1px, rgba(232, 255, 248, 0) 1px 9px),
+        repeating-radial-gradient(circle at 70% 68%, rgba(255, 255, 255, 0.16) 0 1.5px, rgba(255, 255, 255, 0) 1.5px 13px),
+        repeating-radial-gradient(circle at 52% 48%, rgba(198, 246, 240, 0.14) 0 2px, rgba(198, 246, 240, 0) 2px 19px);
+    background-size: 124px 98px, 168px 142px, 238px 196px;
+    mix-blend-mode: screen;
+    opacity: 0.5;
+    filter: blur(0.4px);
+    animation: koi-welcome-caustic 22s ease-in-out infinite;
+    will-change: transform;
+}
+@keyframes koi-welcome-caustic {
+    0%   { transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1.04); }
+    50%  { transform: translate3d(2.5%, 3%, 0) rotate(4deg) scale(1.1); }
+    100% { transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1.04); }
+}
 #koi-welcome.in #koi-welcome-card { opacity: 1; transform: none; }
 #koi-welcome.leaving #koi-welcome-card {
     opacity: 0;
@@ -3469,6 +3498,8 @@
 #koi-welcome .sub,
 #koi-welcome-input,
 #koi-welcome .actions {
+    position: relative;
+    z-index: 1;                  /* above the caustic layer */
     opacity: 0;
     transform: translateY(-6px);
     transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.2, 0.92, 0.24, 1);
@@ -3601,6 +3632,7 @@
     #koi-welcome .actions { transform: none; transition: opacity 0.18s linear; transition-delay: 0s !important; }
     #koi-welcome.revealing { animation: none; opacity: 0; transition: opacity 0.3s linear; }
     #koi-welcome.revealing::after { display: none; }
+    #koi-welcome-card::before { animation: none; opacity: 0.35; }
     #koi-welcome-card.nudge { animation: none; }
 }
 `;

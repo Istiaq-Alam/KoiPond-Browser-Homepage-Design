@@ -1,0 +1,2303 @@
+#!/usr/bin/env python3
+"""
+Koi Pond homepage installer — Linux, macOS and Windows.
+
+Scans this machine for supported browsers, lets you pick one, copies the pond
+to a stable install folder, serves it on a loopback HTTP port and points the
+browser's homepage and Home button at it, plus its new-tab page where the
+browser allows that.
+
+Chromium-family browsers have no user setting for the new-tab URL, so that one
+key is written through a minimal managed policy (a JSON file on Linux, a
+managed plist on macOS, a registry value on Windows). The homepage, Home button
+and "on startup" setting stay user-editable. Firefox has no new-tab policy at
+all; the 'New Tab Override' extension is the supported route there.
+
+The local server starts automatically at login: a systemd user service on
+Linux, a LaunchAgent on macOS, or a per-user Run key on Windows. On anything
+else it runs as a plain background process and the homepage still works while
+that process lives.
+
+Everything is reversible: rerun with --uninstall, or read the removal notes
+printed at the end.
+
+Usage: python3 install_homepage.py [options]
+
+Only the Python 3 standard library is used.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import json
+import os
+import plistlib
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Platform basics
+# ---------------------------------------------------------------------------
+IS_WIN = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+HOME = Path.home()
+
+DEFAULT_PORT = 8787
+SERVE_NAME = "koi-serve.py"
+MARKER_NAME = ".koi-pond"
+
+# Overridable so the installer can be exercised without touching /etc.
+POLICY_ROOT = Path(os.environ.get("KOI_POLICY_ROOT", "/etc"))
+
+STATE = {
+    "port": DEFAULT_PORT,
+    "install_dir": None,
+    "site_url": "",
+    "browser": None,
+    "server_mode": "",
+    "settings_state": "none",
+    "new_tab_state": "none",
+}
+
+# ---------------------------------------------------------------------------
+# Colours and presentation
+# ---------------------------------------------------------------------------
+def _enable_windows_ansi():
+    if not IS_WIN:
+        return
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
+    except Exception:
+        pass
+
+
+class C:
+    reset = dim = bold = green = gold = blue = red = grey = ""
+
+
+def _init_colours():
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return
+    _enable_windows_ansi()
+    C.reset = "\033[0m"
+    C.dim = "\033[2m"
+    C.bold = "\033[1m"
+    C.green = "\033[38;5;114m"
+    C.gold = "\033[38;5;179m"
+    C.blue = "\033[38;5;110m"
+    C.red = "\033[38;5;174m"
+    C.grey = "\033[38;5;245m"
+
+
+def say(text=""):
+    print(text)
+
+
+def step(text):
+    print("\n{0}==>{1} {2}{3}{1}".format(C.gold, C.reset, C.bold, text))
+
+
+def ok(text):
+    print("  {0}[ok]{1} {2}".format(C.green, C.reset, text))
+
+
+def warn(text):
+    print("  {0}[!!]{1} {2}".format(C.gold, C.reset, text))
+
+
+def bad(text):
+    print("  {0}[xx]{1} {2}".format(C.red, C.reset, text))
+
+
+def note(text):
+    print("  {0}{1}{2}".format(C.grey, text, C.reset))
+
+
+def die(text):
+    print("\n{0}[error]{1} {2}\n".format(C.red, C.reset, text), file=sys.stderr)
+    raise SystemExit(1)
+
+
+def term_cols():
+    try:
+        cols = shutil.get_terminal_size((80, 24)).columns
+    except OSError:
+        cols = 80
+    return max(40, min(82, cols))
+
+
+def panel_top(title):
+    width = term_cols() - 2
+    used = len(title) + 3
+    print("  {0}+--{1}{2}{3}{1}{0}{4}+{1}".format(
+        C.grey, C.reset, C.bold, title, "-" * max(0, width - used)))
+
+
+def panel_bottom():
+    width = term_cols() - 2
+    print("  {0}+{1}+{2}".format(C.grey, "-" * (width - 1), C.reset))
+
+
+def divider():
+    print("  {0}{1}{2}".format(C.grey, "." * (term_cols() - 2), C.reset))
+
+
+def pad_line(text):
+    width = term_cols() - 6
+    if len(text) > width:
+        text = text[:width]
+    print("  {0}|{1} {2:<{3}} {0}|{1}".format(C.grey, C.reset, text, width))
+
+
+def lolcat_bin():
+    found = shutil.which("lolcat")
+    if found:
+        return found
+    fallback = "/usr/games/lolcat"
+    return fallback if os.access(fallback, os.X_OK) else None
+
+
+def render_banner():
+    art = ""
+    figlet = shutil.which("figlet")
+    if figlet:
+        font = SCRIPT_DIR / "assets" / "fonts" / "ANSI Shadow.flf"
+        commands = []
+        if font.is_file():
+            commands.append([figlet, "-w", "200", "-f", str(font), "KOI POND"])
+        commands.append([figlet, "-w", "200", "-f", "ANSI Shadow", "KOI POND"])
+        commands.append([figlet, "-w", "200", "KOI POND"])
+        for cmd in commands:
+            try:
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if result.returncode == 0 and result.stdout.strip():
+                art = result.stdout.rstrip("\n")
+                break
+    if not art:
+        art = "  K O I   P O N D"
+
+    colorizer = lolcat_bin()
+    if colorizer:
+        try:
+            painted = subprocess.run(
+                [colorizer, "-f"], input=art + "\n",
+                capture_output=True, text=True, timeout=5)
+            if painted.returncode == 0 and painted.stdout.strip():
+                art = painted.stdout.rstrip("\n")
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    print("\n" + art)
+    print("\n  {0}A quiet pond for your browser home page{1}\n".format(C.dim, C.reset))
+    return art, art.count("\n") + 1
+
+
+# ---------------------------------------------------------------------------
+# Browser definitions
+# ---------------------------------------------------------------------------
+BROWSER_ORDER = ["google-chrome", "chromium", "microsoft-edge", "brave", "vivaldi", "firefox"]
+
+SPECS = {
+    "google-chrome": {
+        "name": "Google Chrome",
+        "kind": "chromium",
+        "procs": ["chrome", "google chrome"],
+        "bundle": "com.google.Chrome",
+        "reg": r"Software\Policies\Google\Chrome",
+        "policy_rel": "opt/chrome/policies/managed",
+    },
+    "chromium": {
+        "name": "Chromium",
+        "kind": "chromium",
+        "procs": ["chromium", "chromium-browser", "chrome"],
+        "bundle": "org.chromium.Chromium",
+        "reg": r"Software\Policies\Chromium",
+        "policy_rel": "chromium/policies/managed",
+    },
+    "microsoft-edge": {
+        "name": "Microsoft Edge",
+        "kind": "chromium",
+        "procs": ["msedge", "microsoft edge"],
+        "bundle": "com.microsoft.edgemac",
+        "reg": r"Software\Policies\Microsoft\Edge",
+        "policy_rel": "opt/edge/policies/managed",
+    },
+    "brave": {
+        "name": "Brave",
+        "kind": "chromium",
+        "procs": ["brave", "brave-browser", "brave browser"],
+        "bundle": "com.brave.Browser",
+        "reg": r"Software\Policies\BraveSoftware\Brave",
+        "policy_rel": "brave/policies/managed",
+    },
+    "vivaldi": {
+        "name": "Vivaldi",
+        "kind": "chromium",
+        "procs": ["vivaldi", "vivaldi-bin"],
+        "bundle": "com.vivaldi.Vivaldi",
+        "reg": r"Software\Policies\Vivaldi",
+        "policy_rel": "opt/vivaldi/policies/managed",
+    },
+    "firefox": {
+        "name": "Mozilla Firefox",
+        "kind": "firefox",
+        "procs": ["firefox", "firefox-esr"],
+        "bundle": "",
+        "reg": "",
+        "policy_rel": "",
+    },
+}
+
+
+def config_dir(bid):
+    """The profile root for a browser on this platform."""
+    if IS_WIN:
+        local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+        roaming = Path(os.environ.get("APPDATA") or HOME / "AppData" / "Roaming")
+        return {
+            "google-chrome": local / "Google" / "Chrome" / "User Data",
+            "chromium": local / "Chromium" / "User Data",
+            "microsoft-edge": local / "Microsoft" / "Edge" / "User Data",
+            "brave": local / "BraveSoftware" / "Brave-Browser" / "User Data",
+            "vivaldi": local / "Vivaldi" / "User Data",
+            "firefox": roaming / "Mozilla" / "Firefox",
+        }[bid]
+    if IS_MAC:
+        support = HOME / "Library" / "Application Support"
+        return {
+            "google-chrome": support / "Google" / "Chrome",
+            "chromium": support / "Chromium",
+            "microsoft-edge": support / "Microsoft Edge",
+            "brave": support / "BraveSoftware" / "Brave-Browser",
+            "vivaldi": support / "Vivaldi",
+            "firefox": support / "Firefox",
+        }[bid]
+    data = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+    return {
+        "google-chrome": data / "google-chrome",
+        "chromium": data / "chromium",
+        "microsoft-edge": data / "microsoft-edge",
+        "brave": data / "BraveSoftware" / "Brave-Browser",
+        "vivaldi": data / "vivaldi",
+        "firefox": HOME / ".mozilla" / "firefox",
+    }[bid]
+
+
+def bin_candidates(bid):
+    """Absolute app paths first, then PATH command names."""
+    apps = [Path("/Applications"), HOME / "Applications"]
+    if IS_WIN:
+        pf = Path(os.environ.get("PROGRAMFILES") or r"C:\Program Files")
+        pf86 = Path(os.environ.get("PROGRAMFILES(X86)") or r"C:\Program Files (x86)")
+        local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+        table = {
+            "google-chrome": [pf / "Google/Chrome/Application/chrome.exe",
+                              pf86 / "Google/Chrome/Application/chrome.exe",
+                              local / "Google/Chrome/Application/chrome.exe"],
+            "chromium": [pf / "Chromium/Application/chrome.exe",
+                         local / "Chromium/Application/chrome.exe"],
+            "microsoft-edge": [pf86 / "Microsoft/Edge/Application/msedge.exe",
+                               pf / "Microsoft/Edge/Application/msedge.exe"],
+            "brave": [pf / "BraveSoftware/Brave-Browser/Application/brave.exe",
+                      pf86 / "BraveSoftware/Brave-Browser/Application/brave.exe"],
+            "vivaldi": [local / "Vivaldi/Application/vivaldi.exe",
+                        pf / "Vivaldi/Application/vivaldi.exe"],
+            "firefox": [pf / "Mozilla Firefox/firefox.exe",
+                        pf86 / "Mozilla Firefox/firefox.exe"],
+        }
+        return [str(p) for p in table[bid]]
+    if IS_MAC:
+        bundle = {
+            "google-chrome": "Google Chrome.app/Contents/MacOS/Google Chrome",
+            "chromium": "Chromium.app/Contents/MacOS/Chromium",
+            "microsoft-edge": "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "brave": "Brave Browser.app/Contents/MacOS/Brave Browser",
+            "vivaldi": "Vivaldi.app/Contents/MacOS/Vivaldi",
+            "firefox": "Firefox.app/Contents/MacOS/firefox",
+        }[bid]
+        return [str(a / bundle) for a in apps]
+    return {
+        "google-chrome": ["google-chrome", "google-chrome-stable"],
+        "chromium": ["chromium", "chromium-browser"],
+        "microsoft-edge": ["microsoft-edge", "microsoft-edge-stable"],
+        "brave": ["brave-browser", "brave"],
+        "vivaldi": ["vivaldi", "vivaldi-stable"],
+        "firefox": ["firefox", "firefox-esr"],
+    }[bid]
+
+
+def browser_bin(bid):
+    for candidate in bin_candidates(bid):
+        path = Path(candidate)
+        if path.is_absolute():
+            if path.is_file():
+                return str(path)
+        else:
+            found = shutil.which(candidate)
+            if found:
+                return found
+    return ""
+
+
+def no_window_kwargs():
+    if IS_WIN:
+        return {"creationflags": 0x08000000}  # CREATE_NO_WINDOW
+    return {}
+
+
+def process_names():
+    names = set()
+    try:
+        if IS_WIN:
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True, timeout=15,
+                                 **no_window_kwargs()).stdout
+            for line in out.splitlines():
+                if line.startswith('"'):
+                    names.add(line.split('","')[0].strip('"').lower())
+        else:
+            out = subprocess.run(["ps", "-A", "-o", "comm="],
+                                 capture_output=True, text=True, timeout=15).stdout
+            for line in out.splitlines():
+                line = line.strip()
+                if line:
+                    names.add(os.path.basename(line).lower())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return names
+
+
+def browser_running(bid, procs=None):
+    names = procs if procs is not None else process_names()
+    for proc in SPECS[bid]["procs"]:
+        proc = proc.lower()
+        if proc in names or (proc + ".exe") in names:
+            return True
+    return False
+
+
+def scan_browsers():
+    found = []
+    for bid in BROWSER_ORDER:
+        binary = browser_bin(bid)
+        cfg = config_dir(bid)
+        if not binary and not cfg.is_dir():
+            continue
+        version = ""
+        if binary:
+            try:
+                result = subprocess.run([binary, "--version"], capture_output=True,
+                                        text=True, timeout=10, **no_window_kwargs())
+                version = (result.stdout or result.stderr or "").splitlines()[0].strip()
+            except (OSError, subprocess.SubprocessError, IndexError):
+                version = ""
+            version = version or "installed"
+        else:
+            version = "profile found, launcher not in PATH"
+        found.append({"id": bid, "bin": binary, "version": version,
+                      "config": str(cfg)})
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Interactive picker
+# ---------------------------------------------------------------------------
+class Picker:
+    """Arrow-key / mouse menu, with the same rows as the shell installer."""
+
+    def __init__(self, labels, title, banner, banner_lines):
+        self.labels = labels
+        self.title = title
+        self.banner = banner
+        self.rows_start = banner_lines + 7
+        self.index = 0
+        self._old_term = None
+        self._mouse = False
+
+    # -- terminal plumbing --------------------------------------------------
+    def _setup(self):
+        sys.stdout.write("\033[?7l\033[?1049h\033[?25l")
+        if IS_WIN:
+            return
+        try:
+            import termios
+            import tty
+            self._fd = sys.stdin.fileno()
+            self._old_term = termios.tcgetattr(self._fd)
+            tty.setcbreak(self._fd)
+            self._mouse = True
+            sys.stdout.write("\033[?1000h\033[?1002h\033[?1006h")
+        except Exception:
+            self._old_term = None
+        sys.stdout.flush()
+
+    def _restore(self):
+        try:
+            if self._old_term is not None:
+                import termios
+                termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old_term)
+                self._old_term = None
+        except Exception:
+            pass
+        sys.stdout.write("\033[?7h\033[?1000l\033[?1002l\033[?1006l\033[?25h\033[?1049l")
+        sys.stdout.flush()
+
+    def _getch(self, timeout=None):
+        if IS_WIN:
+            import msvcrt
+            return msvcrt.getwch()
+        import select
+        ready, _, _ = select.select([self._fd], [], [], timeout)
+        if not ready:
+            return ""
+        return os.read(self._fd, 1).decode("utf-8", "ignore")
+
+    def _read_key(self):
+        if IS_WIN:
+            import msvcrt
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0"):
+                code = msvcrt.getwch()
+                return {"H": "up", "P": "down", "I": "first", "Q": "last",
+                        "G": "first", "O": "last"}.get(code, "")
+            if ch in ("\r", "\n", " "):
+                return "enter"
+            if ch in ("q", "Q"):
+                return "quit"
+            if ch in ("j", "J"):
+                return "down"
+            if ch in ("k", "K"):
+                return "up"
+            return ""
+
+        ch = self._getch()
+        if ch == "":
+            return "quit"
+        if ch in ("\r", "\n", " "):
+            return "enter"
+        if ch in ("q", "Q"):
+            return "quit"
+        if ch == "j":
+            return "down"
+        if ch == "k":
+            return "up"
+        if ch != "\x1b":
+            return ""
+
+        seq = ""
+        while True:
+            c = self._getch(0.03)
+            if c == "":
+                break
+            seq += c
+            if seq in ("[A", "OA", "[B", "OB", "[H", "OH", "[F", "OF", "[Z"):
+                break
+            if seq.endswith("M") or seq.endswith("m"):
+                break
+            if len(seq) > 24:
+                break
+
+        if seq in ("[A", "OA"):
+            return "up"
+        if seq in ("[B", "OB"):
+            return "down"
+        if seq in ("[H", "OH", "[1~"):
+            return "first"
+        if seq in ("[F", "OF", "[4~"):
+            return "last"
+        if seq == "[Z":
+            return "up"
+        if seq.startswith("[<"):
+            payload = seq[2:]
+            payload = payload[:-1] if payload.endswith(("M", "m")) else payload
+            parts = payload.split(";")
+            if len(parts) >= 3:
+                button = parts[0]
+                try:
+                    row = int(parts[2])
+                except ValueError:
+                    return ""
+                if button == "0":
+                    return "click:%d" % row
+                if button == "64":
+                    return "wheelup"
+                if button == "65":
+                    return "wheeldown"
+        return ""
+
+    # -- drawing ------------------------------------------------------------
+    def _draw(self):
+        width = max(20, term_cols() - 6)
+        out = ["\033[H\033[2J", self.banner,
+               "  {0}A quiet pond for your browser home page{1}".format(C.dim, C.reset), "",
+               "  {0}{1}{2}".format(C.bold, self.title, C.reset),
+               "  {0}Up/Down, j/k{1}{2} to move".format(
+                   C.dim, C.reset, " or mouse wheel" if self._mouse else ""),
+               "  {0}Enter{1}{2} to select        q to quit".format(
+                   C.dim, C.reset, " or a click" if self._mouse else ""), ""]
+        for i, label in enumerate(self.labels):
+            label = label[:width]
+            if i == self.index:
+                out.append("  \033[48;5;237m\033[38;5;223m> {0:<{1}}\033[0m".format(label, width))
+            else:
+                out.append("    " + label)
+        sys.stdout.write("\n".join(out) + "\n")
+        sys.stdout.flush()
+
+    def run(self):
+        """Returns the chosen index, or None when the user quits."""
+        self._setup()
+        try:
+            while True:
+                self._draw()
+                key = self._read_key()
+                if key in ("up", "wheelup"):
+                    self.index = max(0, self.index - 1)
+                elif key in ("down", "wheeldown"):
+                    self.index = min(len(self.labels) - 1, self.index + 1)
+                elif key == "first":
+                    self.index = 0
+                elif key == "last":
+                    self.index = len(self.labels) - 1
+                elif key == "enter":
+                    return self.index
+                elif key == "quit":
+                    return None
+                elif key.startswith(("click:", "hover:")):
+                    try:
+                        row = int(key.split(":", 1)[1])
+                    except ValueError:
+                        continue
+                    offset = row - self.rows_start
+                    if 0 <= offset < len(self.labels):
+                        self.index = offset
+                        if key.startswith("click:"):
+                            return self.index
+        finally:
+            self._restore()
+
+
+# ---------------------------------------------------------------------------
+# Requirements
+# ---------------------------------------------------------------------------
+def have_systemd():
+    if not IS_LINUX:
+        return False
+    try:
+        return subprocess.run(["systemctl", "--user", "show-environment"],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def is_admin():
+    if IS_WIN:
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+    try:
+        return os.geteuid() == 0
+    except AttributeError:
+        return False
+
+
+def check_requirements():
+    step("Checking this machine")
+    missing = 0
+
+    ok("python3 {0}  ({1})".format(sys.version.split()[0], sys.executable))
+
+    if shutil.which("curl"):
+        ok("curl available")
+    else:
+        warn("curl not found - health checks will use python instead")
+
+    if shutil.which("figlet"):
+        if (SCRIPT_DIR / "assets" / "fonts" / "ANSI Shadow.flf").is_file():
+            ok("figlet + bundled ANSI Shadow font")
+        else:
+            warn("figlet found, ANSI Shadow font missing - using a standard banner")
+    else:
+        warn("figlet not installed - plain banner")
+
+    if lolcat_bin():
+        ok("lolcat available")
+    else:
+        warn("lolcat not installed - uncolored banner")
+
+    if IS_WIN:
+        ok("Windows: user-level policy registry and login startup need no admin")
+    elif is_admin():
+        ok("running as administrator - policies are written directly")
+    elif shutil.which("sudo"):
+        ok("sudo available (needed for the new-tab policy)")
+    else:
+        warn("sudo not found; new tabs cannot be redirected on Chromium browsers")
+
+    if IS_LINUX:
+        if have_systemd():
+            ok("systemd user session (server will start automatically)")
+        else:
+            warn("no systemd user session - server will run in the background only")
+    elif IS_MAC:
+        if shutil.which("launchctl"):
+            ok("launchd available (server will start automatically)")
+        else:
+            warn("launchctl not found - server will run in the background only")
+    elif IS_WIN:
+        ok("login startup will use a per-user Run key")
+    else:
+        warn("unrecognised platform - the server can run only in the background")
+
+    if missing:
+        die("Install the missing requirements above and run the installer again.")
+
+
+# ---------------------------------------------------------------------------
+# Browser selection
+# ---------------------------------------------------------------------------
+def show_browser_table(found):
+    panel_top("Installation target")
+    names = process_names()
+    for i, entry in enumerate(found, 1):
+        bid = entry["id"]
+        state = "  running" if browser_running(bid, names) else (
+            "" if entry["bin"] else "  not launched yet")
+        pad_line("%s %d. %-16s %-30s%s" % ("[*]", i, SPECS[bid]["name"],
+                                           entry["version"], state))
+        pad_line("      profile: " + entry["config"])
+    panel_bottom()
+
+
+def choose_browser():
+    step("Scanning for installed browsers")
+    found = scan_browsers()
+    if not found:
+        bad("No supported browser found.")
+        note("Supported: Chrome, Chromium, Edge, Brave, Vivaldi, Firefox.")
+        note("Install one, launch it once, then run this installer again.")
+        raise SystemExit(1)
+    ok("Found %d browser(s)." % len(found))
+
+    chosen = ARGS.browser
+    if chosen:
+        match = [e for e in found if e["id"] == chosen]
+        if not match:
+            die("Browser '%s' is not installed (or was not detected)." % chosen)
+        selected = match[0]
+    elif sys.stdin.isatty() and sys.stdout.isatty():
+        names = process_names()
+        labels = []
+        for entry in found:
+            suffix = "  (running)" if browser_running(entry["id"], names) else ""
+            labels.append("%-16s %-38s%s" % (
+                SPECS[entry["id"]]["name"],
+                entry["version"].split(" built")[0][:38], suffix))
+        picker = Picker(labels, "Which browser should get the pond?",
+                        STATE["banner_art"], STATE["banner_lines"])
+        index = picker.run()
+        if index is None:
+            say("\n  Nothing was changed.")
+            raise SystemExit(0)
+        selected = found[index]
+    else:
+        say("")
+        show_browser_table(found)
+        say("")
+        while True:
+            try:
+                answer = input("  {0}Which browser should get the pond?{1} [1-{2}, q to quit]: "
+                               .format(C.bold, C.reset, len(found))).strip()
+            except (EOFError, KeyboardInterrupt):
+                raise SystemExit(1)
+            if answer.lower() == "q":
+                say("")
+                say("  Nothing was changed.")
+                raise SystemExit(0)
+            if answer.isdigit() and 1 <= int(answer) <= len(found):
+                selected = found[int(answer) - 1]
+                break
+            warn("Enter a number between 1 and %d." % len(found))
+
+    STATE["browser"] = selected
+    ok("Selected: " + SPECS[selected["id"]]["name"])
+
+
+# ---------------------------------------------------------------------------
+# Plan
+# ---------------------------------------------------------------------------
+def detect_plan():
+    browser = STATE["browser"]
+    bid = browser["id"]
+    spec = SPECS[bid]
+    url = STATE["site_url"]
+    install_dir = STATE["install_dir"]
+
+    step("Review")
+    panel_top("Installation plan")
+    pad_line("Browser        " + spec["name"])
+    pad_line("Site source    " + str(SCRIPT_DIR))
+    pad_line("Install folder " + str(install_dir))
+    pad_line("Home page      " + url)
+    panel_bottom()
+    say("")
+
+    panel_top("What will happen")
+    pad_line("1. Copy the page (HTML, CSS, art, scripts) to the install folder.")
+    pad_line("2. Start a loopback-only web server so the browser can load it.")
+    pad_line("3. Set the homepage (and Home button where available) in its own")
+    pad_line("   profile: user-editable, no admin rights.")
+    if spec["kind"] == "firefox":
+        pad_line("4. Leave new tabs alone: Firefox has no new-tab URL policy; use")
+        pad_line("   the 'New Tab Override' extension for that page.")
+    else:
+        pad_line("4. Point new tabs at the pond with one policy key,")
+        pad_line("   NewTabPageLocation (browsers offer no user setting for it).")
+    panel_bottom()
+    say("")
+
+    note("Your 'On startup' setting (including previous tabs) is left untouched.")
+    note("Homepage and Home button stay editable in the browser's Settings.")
+    if spec["kind"] != "firefox":
+        note("Only the new-tab URL is managed, because Chromium has no preference for it.")
+    if not (IS_LINUX or IS_MAC or IS_WIN):
+        note("This platform is not one of the tested ones; the server runs in the background.")
+
+    if ARGS.yes:
+        return
+    say("")
+    try:
+        answer = input("  {0}Proceed with this install?{1} [Y/n]: ".format(C.bold, C.reset))
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit(1)
+    if answer.strip().lower() not in ("", "y", "yes"):
+        say("")
+        say("  Cancelled. Nothing was changed.")
+        raise SystemExit(0)
+
+
+# ---------------------------------------------------------------------------
+# Root helpers and policy files
+# ---------------------------------------------------------------------------
+def policy_root_override():
+    return str(POLICY_ROOT) != "/etc"
+
+
+def ensure_sudo():
+    if IS_WIN:
+        return False
+    if is_admin() or policy_root_override():
+        return True
+    if not shutil.which("sudo"):
+        return False
+    try:
+        return subprocess.run(["sudo", "-v"]).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def as_root_ok(args):
+    if IS_WIN:
+        return False
+    cmd = args
+    if not is_admin() and not policy_root_override():
+        cmd = ["sudo"] + args
+    try:
+        return subprocess.run(cmd, capture_output=True).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def root_write(dest, data):
+    """Write bytes as root (or directly under a policy-root override)."""
+    dest = Path(dest)
+    if IS_WIN:
+        return False
+    if not as_root_ok(["mkdir", "-p", str(dest.parent)]):
+        return False
+    handle, tmp = tempfile.mkstemp()
+    try:
+        with os.fdopen(handle, "wb") as fh:
+            fh.write(data)
+        return (as_root_ok(["cp", tmp, str(dest)])
+                and as_root_ok(["chmod", "644", str(dest)]))
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def read_maybe_root(path):
+    try:
+        return Path(path).read_bytes()
+    except PermissionError:
+        if IS_WIN or policy_root_override():
+            return None
+        try:
+            result = subprocess.run(["sudo", "cat", str(path)], capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout if result.returncode == 0 else None
+    except OSError:
+        return None
+
+
+def linux_policy_path(bid):
+    rel = SPECS[bid]["policy_rel"]
+    return POLICY_ROOT / rel / "koi-pond.json"
+
+
+def firefox_policy_path():
+    return POLICY_ROOT / "firefox" / "policies" / "policies.json"
+
+
+def mac_policy_path(bid):
+    return Path("/Library/Managed Preferences") / (SPECS[bid]["bundle"] + ".plist")
+
+
+def inspect_firefox_homepage(target, urls):
+    """Report whether a shared policies.json still has our Homepage entry.
+
+    Returns 'foreign', 'unreadable', 'merged' or 'empty'.
+    """
+    try:
+        data = json.loads(Path(target).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "unreadable"
+    policies = data.get("policies") or {}
+    home = policies.get("Homepage") or {}
+    if not isinstance(home, dict) or home.get("URL") not in urls:
+        return "foreign"
+    return "empty" if len(policies) <= 1 else "merged"
+
+
+def strip_firefox_homepage(target, urls):
+    """Remove only our Homepage entry from a shared policies.json."""
+    state = inspect_firefox_homepage(target, urls)
+    if state not in ("merged", "empty"):
+        return state
+    data = json.loads(Path(target).read_text(encoding="utf-8"))
+    policies = data.get("policies") or {}
+    policies.pop("Homepage", None)
+    data["policies"] = policies
+    root_write(target, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+    return state
+
+
+# ---------------------------------------------------------------------------
+# Old policies written by install-homepage.sh
+# ---------------------------------------------------------------------------
+def remove_legacy_policy():
+    if not IS_LINUX:
+        return
+    files = []
+    marker = read_marker()
+    old_url = marker.get("installed", "")
+    for bid in BROWSER_ORDER:
+        if SPECS[bid]["kind"] != "chromium":
+            continue
+        path = linux_policy_path(bid)
+        if path.is_file():
+            files.append(path)
+
+    ff_policy = firefox_policy_path()
+    urls = {STATE["site_url"], old_url}
+    ff_state = inspect_firefox_homepage(ff_policy, urls) if ff_policy.is_file() else "none"
+    ff_hit = ff_state in ("merged", "empty")
+
+    if not files and not ff_hit:
+        return
+
+    step("Replacing the old managed policy")
+    note("An earlier version installed a policy that locked homepage settings.")
+    if not ensure_sudo():
+        warn("No administrator access - the old policy was left in place.")
+        note("Run install_homepage.py --uninstall later to clear it.")
+        return
+
+    if ARGS.dry_run:
+        for path in files:
+            note("[dry-run] would remove %s" % path)
+        if ff_hit:
+            note("[dry-run] would remove the Koi Pond entry from %s" % ff_policy)
+        return
+
+    for path in files:
+        if as_root_ok(["rm", "-f", str(path)]):
+            ok("Removed %s" % path)
+    if ff_hit:
+        if strip_firefox_homepage(ff_policy, urls) in ("merged", "empty"):
+            as_root_ok(["rm", "-f", str(ff_policy) + ".koi-backup"])
+            ok("Removed the Koi Pond entry from %s" % ff_policy)
+    if SPECS[STATE["browser"]["id"]]["kind"] == "chromium":
+        note("A new-tab-only policy is written after the page is installed.")
+    else:
+        note("Restart the browser to drop the old 'managed' notice.")
+
+
+# ---------------------------------------------------------------------------
+# Copying the site
+# ---------------------------------------------------------------------------
+def install_items():
+    return ["index.html", "style.css", "theme.js", "koishape.js", "watergl.js",
+            "project.json", "favicon.ico", "site.webmanifest", "assets", "src"]
+
+
+def install_files():
+    step("Installing the pond")
+    install_dir = STATE["install_dir"]
+    if not (SCRIPT_DIR / "index.html").is_file():
+        die("index.html missing - run this from the project folder.")
+    if not (SCRIPT_DIR / "src" / "app.bundle.js").is_file():
+        die("src/app.bundle.js missing - rebuild the bundle first.")
+
+    if ARGS.dry_run:
+        note("[dry-run] would copy: " + " ".join(install_items()))
+        note("[dry-run] would copy to: " + str(install_dir))
+        return
+
+    try:
+        install_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        die("Cannot create %s" % install_dir)
+
+    if (install_dir / MARKER_NAME).is_file():
+        note("Updating the existing installation in place.")
+    elif any(install_dir.iterdir()):
+        note("%s is not empty and was not created by this installer." % install_dir)
+        try:
+            answer = input("  {0}Continue and write into it?{1} [y/N]: ".format(C.bold, C.reset))
+        except (EOFError, KeyboardInterrupt):
+            raise SystemExit(1)
+        if answer.strip().lower() not in ("y", "yes"):
+            die("Choose another folder with --install-dir.")
+
+    for item in install_items():
+        source = SCRIPT_DIR / item
+        if not source.exists():
+            continue
+        try:
+            if source.is_dir():
+                shutil.copytree(source, install_dir / item, dirs_exist_ok=True)
+            else:
+                shutil.copy2(source, install_dir / item)
+        except OSError as exc:
+            die("Failed to copy %s (%s)" % (item, exc))
+
+    write_marker()
+    ok("Page installed at %s (%s)." % (install_dir, human_size(install_dir)))
+
+
+def human_size(path):
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    for unit in ("B", "K", "M", "G"):
+        if total < 1024 or unit == "G":
+            return "%d%s" % (total, unit) if unit == "B" else "%.1f%s" % (total, unit)
+        total /= 1024.0
+    return "?"
+
+
+def read_marker():
+    path = STATE["install_dir"] / MARKER_NAME
+    if not path.is_file():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    try:
+        data = json.loads(text)
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        match = re.search(r"^installed\s+(\S+)", text, re.M)
+        return {"installed": match.group(1)} if match else {}
+
+
+def write_marker():
+    browser = STATE["browser"] or {}
+    data = {
+        "installed": STATE["site_url"],
+        "browser": browser.get("id", ""),
+        "port": STATE["port"],
+        "server": STATE["server_mode"],
+    }
+    try:
+        (STATE["install_dir"] / MARKER_NAME).write_text(
+            json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Local server
+# ---------------------------------------------------------------------------
+SERVE_PY = '''#!/usr/bin/env python3
+"""Serves the Koi Pond page on loopback only.
+
+Generated by install_homepage.py. Used as the service command on Linux and
+macOS, and as the login-start command on Windows.
+"""
+import functools
+import http.server
+import socketserver
+import sys
+
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+root = sys.argv[2] if len(sys.argv) > 2 else "."
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+with Server(("127.0.0.1", port), functools.partial(Handler, directory=root)) as httpd:
+    httpd.serve_forever()
+'''
+
+SERVICE_LABEL = "koi-pond.service"
+
+
+def systemd_unit_path():
+    return HOME / ".config" / "systemd" / "user" / SERVICE_LABEL
+
+
+def launch_agent_path():
+    return HOME / "Library" / "LaunchAgents" / "com.koipond.homepage.plist"
+
+
+def port_free(port):
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def pick_port():
+    start = STATE["port"]
+    for offset in range(25):
+        if port_free(start + offset):
+            if offset:
+                warn("Port %d is busy; using %d instead." % (start, start + offset))
+            STATE["port"] = start + offset
+            STATE["site_url"] = "http://127.0.0.1:%d/" % STATE["port"]
+            return
+    die("No free port between %d and %d. Pass --port." % (start, start + 24))
+
+
+def page_up():
+    try:
+        with urllib.request.urlopen(STATE["site_url"], timeout=2) as response:
+            return b"<title" in response.read(8192).lower()
+    except Exception:
+        return False
+
+
+def wait_for_page():
+    for _ in range(25):
+        if page_up():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def systemd_quote(value):
+    if re.search(r'[\s"\']', value):
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return value
+
+
+def write_systemd_unit():
+    serve = STATE["install_dir"] / SERVE_NAME
+    unit = systemd_unit_path()
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    text = "\n".join([
+        "[Unit]",
+        "Description=Koi Pond homepage (local static server)",
+        "After=network.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        "ExecStart=%s %s %d %s" % (
+            systemd_quote(sys.executable), systemd_quote(str(serve)),
+            STATE["port"], systemd_quote(str(STATE["install_dir"]))),
+        "Restart=on-failure",
+        "RestartSec=2",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+        "",
+    ])
+    unit.write_text(text, encoding="utf-8")
+    subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+    return subprocess.run(["systemctl", "--user", "enable", "--now", SERVICE_LABEL],
+                          capture_output=True).returncode == 0
+
+
+def write_launch_agent():
+    serve = STATE["install_dir"] / SERVE_NAME
+    plist = launch_agent_path()
+    plist.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        "Label": "com.koipond.homepage",
+        "ProgramArguments": [sys.executable, str(serve), str(STATE["port"]),
+                             str(STATE["install_dir"])],
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "ProcessType": "Background",
+    }
+    plist.write_bytes(plistlib.dumps(data))
+    subprocess.run(["launchctl", "unload", str(plist)], capture_output=True)
+    return subprocess.run(["launchctl", "load", "-w", str(plist)],
+                          capture_output=True).returncode == 0
+
+
+def run_key_command():
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    launcher = pythonw if pythonw.is_file() else Path(sys.executable)
+    serve = STATE["install_dir"] / SERVE_NAME
+    return '"%s" "%s" %d "%s"' % (launcher, serve, STATE["port"], STATE["install_dir"])
+
+
+def write_run_key():
+    if not IS_WIN:
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Run",
+                            0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, "KoiPondHomepage", 0, winreg.REG_SZ, run_key_command())
+        return True
+    except Exception:
+        return False
+
+
+def remove_run_key():
+    if not IS_WIN:
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Run",
+                            0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, "KoiPondHomepage")
+        return True
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return False
+
+
+def spawn_background():
+    serve = STATE["install_dir"] / SERVE_NAME
+    kwargs = {}
+    if IS_WIN:
+        kwargs["creationflags"] = 0x00000008 | 0x08000000  # DETACHED | NO_WINDOW
+    else:
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(
+        [sys.executable, str(serve), str(STATE["port"]), str(STATE["install_dir"])],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, **kwargs)
+    try:
+        (STATE["install_dir"] / (MARKER_NAME + ".pid")).write_text(
+            str(proc.pid) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return proc.pid
+
+
+def read_pid():
+    path = STATE["install_dir"] / (MARKER_NAME + ".pid")
+    try:
+        text = path.read_text(encoding="utf-8").strip().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    return int(text) if text.isdigit() else None
+
+
+def pid_alive(pid):
+    if not pid:
+        return False
+    if IS_WIN:
+        try:
+            result = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid],
+                                    capture_output=True, text=True, timeout=10,
+                                    **no_window_kwargs())
+            return str(pid) in result.stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def kill_pid(pid):
+    if not pid_alive(pid):
+        return False
+    if IS_WIN:
+        try:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                           capture_output=True, timeout=10, **no_window_kwargs())
+        except (OSError, subprocess.SubprocessError):
+            return False
+    else:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            return False
+    return True
+
+
+def stop_server(verbose=True):
+    """Stop the server started by a previous run, but keep the files."""
+    stopped = False
+    if IS_LINUX and systemd_unit_path().is_file():
+        subprocess.run(["systemctl", "--user", "disable", "--now", SERVICE_LABEL],
+                       capture_output=True)
+        try:
+            systemd_unit_path().unlink()
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+        stopped = True
+        if verbose:
+            ok("Stopped and removed koi-pond.service.")
+    if IS_MAC and launch_agent_path().is_file():
+        subprocess.run(["launchctl", "unload", str(launch_agent_path())],
+                       capture_output=True)
+        try:
+            launch_agent_path().unlink()
+        except OSError:
+            pass
+        stopped = True
+        if verbose:
+            ok("Stopped and removed the Koi Pond LaunchAgent.")
+    if IS_WIN and remove_run_key():
+        stopped = True
+        if verbose:
+            ok("Removed the login-start entry.")
+    pid = read_pid()
+    if pid and pid_alive(pid):
+        if kill_pid(pid):
+            stopped = True
+            if verbose:
+                ok("Stopped the background server (pid %d)." % pid)
+    try:
+        (STATE["install_dir"] / (MARKER_NAME + ".pid")).unlink()
+    except OSError:
+        pass
+    return stopped
+
+
+def start_server():
+    step("Starting the local server")
+    serve = STATE["install_dir"] / SERVE_NAME
+
+    if ARGS.dry_run:
+        note("[dry-run] would write %s" % serve)
+        if IS_LINUX:
+            note("[dry-run] would write %s" % systemd_unit_path())
+        elif IS_MAC:
+            note("[dry-run] would write %s" % launch_agent_path())
+        elif IS_WIN:
+            note("[dry-run] would add the KoiPondHomepage Run key")
+        note("[dry-run] would run: %s %s %d %s" % (
+            sys.executable, serve, STATE["port"], STATE["install_dir"]))
+        note("[dry-run] would check %s" % STATE["site_url"])
+        return
+
+    serve.write_text(SERVE_PY, encoding="utf-8")
+
+    if IS_LINUX and have_systemd():
+        if write_systemd_unit() and (wait_for_page() or wait_for_page()):
+            ok("Server running as user service %s on port %d."
+               % (SERVICE_LABEL, STATE["port"]))
+            STATE["server_mode"] = "systemd"
+            return
+        if systemd_unit_path().is_file():
+            subprocess.run(["systemctl", "--user", "disable", "--now", SERVICE_LABEL],
+                           capture_output=True)
+            try:
+                systemd_unit_path().unlink()
+            except OSError:
+                pass
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+        warn("systemd user service did not start; falling back to a background process.")
+
+    if IS_MAC and shutil.which("launchctl"):
+        if write_launch_agent() and (wait_for_page() or wait_for_page()):
+            ok("Server running as LaunchAgent com.koipond.homepage on port %d."
+               % STATE["port"])
+            STATE["server_mode"] = "launchd"
+            return
+        if launch_agent_path().is_file():
+            subprocess.run(["launchctl", "unload", str(launch_agent_path())],
+                           capture_output=True)
+            try:
+                launch_agent_path().unlink()
+            except OSError:
+                pass
+        warn("The LaunchAgent did not start; falling back to a background process.")
+
+    if IS_WIN:
+        write_run_key()
+
+    pid = spawn_background()
+    if wait_for_page():
+        ok("Server running in the background (pid %d)." % pid)
+        STATE["server_mode"] = "background"
+        if IS_WIN:
+            note("It also starts at login through the KoiPondHomepage Run key.")
+        else:
+            note("This one does not survive a reboot on its own.")
+    else:
+        bad("The page is not answering on %s." % STATE["site_url"])
+        die("Server failed to start. Try: %s %s %d \"%s\"" % (
+            sys.executable, serve, STATE["port"], STATE["install_dir"]))
+
+
+# ---------------------------------------------------------------------------
+# Browser profile settings
+# ---------------------------------------------------------------------------
+def chromium_preferences_path(bid):
+    cfg = config_dir(bid)
+    if not cfg.is_dir():
+        return None
+    found = []
+    candidates = [cfg / "Preferences"] + list(cfg.glob("*/Preferences"))
+    for path in candidates:
+        if not path.is_file() or "System Profile" in path.parts:
+            continue
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    if found:
+        found.sort(reverse=True)
+        return found[0][1]
+    return None
+
+
+def apply_chromium_homepage(path, url):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+
+    backup = Path(str(path) + ".koi-backup")
+    if not backup.exists():
+        try:
+            shutil.copy2(path, backup)
+        except OSError:
+            pass
+
+    data["homepage"] = url
+    data["homepage_is_newtabpage"] = False
+    browser = data.get("browser")
+    if not isinstance(browser, dict):
+        browser = {}
+    browser["show_home_button"] = True
+    data["browser"] = browser
+
+    tmp = Path(str(path) + ".koi-tmp")
+    try:
+        tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def firefox_profile_path(bid):
+    base = config_dir(bid)
+    profiles = []
+    ini = base / "profiles.ini"
+    if ini.is_file():
+        parser = configparser.RawConfigParser()
+        try:
+            parser.read(ini, encoding="utf-8")
+        except (configparser.Error, UnicodeDecodeError):
+            pass
+        for section in parser.sections():
+            if not section.startswith("Profile"):
+                continue
+            rel = parser.get(section, "IsRelative", fallback="1") == "1"
+            value = parser.get(section, "Path", fallback="")
+            if not value:
+                continue
+            full = (base / value) if rel else Path(value)
+            if full.is_dir():
+                is_default = parser.get(section, "Default", fallback="0") == "1"
+                try:
+                    mtime = full.stat().st_mtime
+                except OSError:
+                    mtime = 0
+                profiles.append((is_default, mtime, full))
+    if not profiles:
+        for prefs in base.glob("*/prefs.js"):
+            try:
+                profiles.append((False, prefs.parent.stat().st_mtime, prefs.parent))
+            except OSError:
+                continue
+    if not profiles:
+        return None
+    profiles.sort(reverse=True)
+    return profiles[0][2]
+
+
+def apply_firefox_homepage(profile, url):
+    prefs = Path(profile) / "prefs.js"
+    backup = Path(str(prefs) + ".koi-backup")
+    if prefs.is_file() and not backup.exists():
+        try:
+            shutil.copy2(prefs, backup)
+        except OSError:
+            pass
+    lines = []
+    if prefs.is_file():
+        try:
+            lines = prefs.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return False
+    new_line = 'user_pref("browser.startup.homepage", %s);' % json.dumps(url)
+    replaced = False
+    for i, old in enumerate(lines):
+        if old.strip().startswith('user_pref("browser.startup.homepage"'):
+            lines[i] = new_line
+            replaced = True
+    if not replaced:
+        lines.append(new_line)
+    tmp = Path(str(prefs) + ".koi-tmp")
+    try:
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, prefs)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def apply_browser_settings():
+    browser = STATE["browser"]
+    bid = browser["id"]
+    spec = SPECS[bid]
+    url = STATE["site_url"]
+
+    step("Setting the homepage in %s" % spec["name"])
+
+    if browser_running(bid):
+        warn("%s is running, so its profile was not changed." % spec["name"])
+        note("Quit it completely and run this installer again to apply the homepage.")
+        STATE["settings_state"] = "running"
+        return
+
+    if ARGS.dry_run:
+        note("[dry-run] would set the homepage and Home button to %s" % url)
+        note("[dry-run] in %s's own profile (homepage settings)." % spec["name"])
+        STATE["settings_state"] = "dry"
+        return
+
+    if spec["kind"] == "chromium":
+        prefs = chromium_preferences_path(bid)
+        if prefs is None:
+            warn("No %s profile found; set the homepage by hand to %s"
+                 % (spec["name"], url))
+            STATE["settings_state"] = "manual"
+            return
+        if not apply_chromium_homepage(prefs, url):
+            warn("Could not read %s; set the homepage by hand to %s" % (prefs, url))
+            STATE["settings_state"] = "manual"
+            return
+        ok("Homepage and Home button set in Chromium's own settings.")
+        note("Profile: %s" % prefs)
+        note("Change them any time in the browser's Settings; nothing is locked.")
+        note("Backup kept at %s.koi-backup (used by --uninstall)." % prefs)
+        STATE["settings_state"] = "applied"
+        return
+
+    profile = firefox_profile_path(bid)
+    if profile is None:
+        warn("No Firefox profile found; set the homepage by hand to %s" % url)
+        STATE["settings_state"] = "manual"
+        return
+    if not apply_firefox_homepage(profile, url):
+        warn("Could not update the Firefox profile; set the homepage by hand to %s" % url)
+        STATE["settings_state"] = "manual"
+        return
+    ok("Firefox homepage set in its own settings.")
+    note("Profile: %s" % profile)
+    note("Change it any time in Firefox Settings; nothing is locked.")
+    note("Backup kept at %s/prefs.js.koi-backup (used by --uninstall)." % profile)
+    STATE["settings_state"] = "applied"
+
+
+# ---------------------------------------------------------------------------
+# New tab page policy
+# ---------------------------------------------------------------------------
+def write_new_tab_policy():
+    step("Setting the new tab page")
+    spec = SPECS[STATE["browser"]["id"]]
+    url = STATE["site_url"]
+
+    if spec["kind"] != "chromium":
+        STATE["new_tab_state"] = "manual"
+        note("Firefox has neither a setting nor a policy for a custom new-tab URL.")
+        note("Install 'New Tab Override' and point it at %s to change new tabs." % url)
+        return
+
+    if ARGS.dry_run:
+        if IS_WIN:
+            note("[dry-run] would set HKCU\\%s\\NewTabPageLocation" % spec["reg"])
+        elif IS_MAC:
+            note("[dry-run] would write NewTabPageLocation to %s"
+                 % mac_policy_path(STATE["browser"]["id"]))
+        else:
+            note("[dry-run] would write %s with only NewTabPageLocation"
+                 % linux_policy_path(STATE["browser"]["id"]))
+        STATE["new_tab_state"] = "dry"
+        return
+
+    if IS_WIN:
+        try:
+            import winreg
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, spec["reg"], 0,
+                                    winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "NewTabPageLocation", 0, winreg.REG_SZ, url)
+            ok("New tabs will open the pond.")
+            note("Policy: HKCU\\%s (NewTabPageLocation only)." % spec["reg"])
+            note("Homepage, Home button and startup stay editable; restart the browser to apply.")
+            STATE["new_tab_state"] = "applied"
+        except Exception:
+            warn("Could not write the policy registry key; new tabs keep the normal page.")
+            STATE["new_tab_state"] = "failed"
+        return
+
+    if IS_MAC:
+        path = mac_policy_path(STATE["browser"]["id"])
+        existing = read_maybe_root(path)
+        data = {}
+        if existing:
+            try:
+                loaded = plistlib.loads(existing)
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (ValueError, plistlib.InvalidFileException):
+                data = {}
+        data["NewTabPageLocation"] = url
+        if not ensure_sudo():
+            warn("No administrator access, so the new-tab policy was not written.")
+            note("Rerun the installer and allow sudo, or use a new-tab extension.")
+            STATE["new_tab_state"] = "failed"
+            return
+        if root_write(path, plistlib.dumps(data)):
+            ok("New tabs will open the pond.")
+            note("Policy: %s (NewTabPageLocation only)." % path)
+            note("Homepage, Home button and startup stay editable; restart the browser to apply.")
+            STATE["new_tab_state"] = "applied"
+        else:
+            warn("Could not write %s; new tabs keep the normal page." % path)
+            STATE["new_tab_state"] = "failed"
+        return
+
+    path = linux_policy_path(STATE["browser"]["id"])
+    if not ensure_sudo():
+        warn("No administrator access, so the new-tab policy was not written.")
+        note("Rerun the installer and allow sudo, or use a new-tab extension.")
+        STATE["new_tab_state"] = "failed"
+        return
+    payload = (json.dumps({"NewTabPageLocation": url}, indent=2) + "\n").encode("utf-8")
+    if root_write(path, payload):
+        ok("New tabs will open the pond.")
+        note("Policy: %s (NewTabPageLocation only)." % path)
+        note("Homepage, Home button and startup stay editable; restart the browser to apply.")
+        STATE["new_tab_state"] = "applied"
+    else:
+        warn("Could not write %s; new tabs keep the normal page." % path)
+        note("Set the new tab by hand with a new-tab extension instead.")
+        STATE["new_tab_state"] = "failed"
+
+
+# ---------------------------------------------------------------------------
+# Finish
+# ---------------------------------------------------------------------------
+def finish():
+    browser = STATE["browser"]
+    spec = SPECS[browser["id"]]
+    step("Done")
+    panel_top("Koi pond is installed")
+    pad_line("Home page  " + STATE["site_url"])
+    pad_line("Files      " + str(STATE["install_dir"]))
+    if STATE["server_mode"] == "systemd":
+        pad_line("Server     systemd user service 'koi-pond.service' (starts at login)")
+    elif STATE["server_mode"] == "launchd":
+        pad_line("Server     LaunchAgent com.koipond.homepage (starts at login)")
+    elif IS_WIN:
+        pad_line("Server     background process + login Run key on 127.0.0.1:%d" % STATE["port"])
+    else:
+        pad_line("Server     background process on 127.0.0.1:%d" % STATE["port"])
+    pad_line("Browser    " + spec["name"])
+    panel_bottom()
+
+    say("")
+    state = STATE["settings_state"]
+    if state == "applied":
+        note("Homepage set in %s's own settings; change it there any time." % spec["name"])
+        note("Startup tabs: your existing setting is left alone.")
+    elif state == "running":
+        warn("%s was running, so its homepage was not changed." % spec["name"])
+        note("Quit it completely and run this installer again to apply the homepage.")
+    elif state == "manual":
+        note("Set the homepage to %s in %s's settings." % (STATE["site_url"], spec["name"]))
+    elif state == "dry":
+        note("[dry-run] the homepage was not actually changed.")
+
+    new_tab = STATE["new_tab_state"]
+    if new_tab == "applied":
+        note("New tabs open the pond through a single NewTabPageLocation policy.")
+        note("Homepage, Home button and startup remain editable; only the new-tab URL is managed.")
+        note("Restart %s to pick up the new tab page. A 'managed' notice may appear." % spec["name"])
+    elif new_tab == "manual":
+        note("New tabs: install the 'New Tab Override' extension and set it to %s."
+             % STATE["site_url"])
+    elif new_tab == "failed":
+        warn("New tabs were not changed; the homepage and Home button still work.")
+    elif new_tab == "dry":
+        note("[dry-run] the new-tab policy was not written.")
+
+    say("")
+    panel_top("To undo")
+    pad_line("Run: python3 install_homepage.py --uninstall")
+    pad_line("It stops the server, removes the files and restores the previous")
+    pad_line("homepage where unchanged.")
+    if IS_LINUX:
+        pad_line("systemctl --user disable --now koi-pond.service   (or kill the pid)")
+    elif IS_MAC:
+        pad_line("launchctl unload ~/Library/LaunchAgents/com.koipond.homepage.plist")
+    elif IS_WIN:
+        pad_line("reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v KoiPondHomepage")
+    pad_line("rm -rf %s" % STATE["install_dir"])
+    panel_bottom()
+    say("")
+
+    if not ARGS.dry_run and not ARGS.yes and browser["bin"]:
+        if not browser_running(browser["id"]):
+            try:
+                answer = input("  {0}Open {1} now?{2} [y/N]: ".format(
+                    C.bold, spec["name"], C.reset))
+            except (EOFError, KeyboardInterrupt):
+                answer = ""
+            if answer.strip().lower() in ("y", "yes"):
+                try:
+                    kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
+                    subprocess.Popen([browser["bin"]], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     **kwargs)
+                    ok("Launched %s." % spec["name"])
+                except OSError:
+                    warn("Could not launch %s." % spec["name"])
+
+
+# ---------------------------------------------------------------------------
+# Uninstall helpers
+# ---------------------------------------------------------------------------
+def restore_chromium_homepage(backup, urls):
+    backup = Path(backup)
+    prefs = Path(str(backup)[:-len(".koi-backup")])
+    try:
+        current = json.loads(prefs.read_text(encoding="utf-8"))
+        old = json.loads(backup.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "unreadable"
+    if not isinstance(current, dict):
+        return "unreadable"
+    if not isinstance(old, dict):
+        old = {}
+
+    changed = False
+    home_reverted = False
+    if current.get("homepage") in urls:
+        if "homepage" in old:
+            current["homepage"] = old["homepage"]
+        else:
+            current.pop("homepage", None)
+        changed = True
+        home_reverted = True
+    if current.get("homepage_is_newtabpage") is False:
+        if "homepage_is_newtabpage" in old:
+            current["homepage_is_newtabpage"] = old["homepage_is_newtabpage"]
+        else:
+            current.pop("homepage_is_newtabpage", None)
+        changed = True
+    browser = current.get("browser")
+    old_browser = old.get("browser") if isinstance(old.get("browser"), dict) else {}
+    if isinstance(browser, dict) and browser.get("show_home_button") is True:
+        if "show_home_button" in old_browser:
+            browser["show_home_button"] = old_browser["show_home_button"]
+        else:
+            browser.pop("show_home_button", None)
+        changed = True
+    # Do not leave an empty "browser" object behind when the original had none.
+    if isinstance(browser, dict) and not browser and "browser" not in old:
+        current.pop("browser", None)
+
+    if changed:
+        tmp = Path(str(prefs) + ".koi-tmp")
+        try:
+            tmp.write_text(json.dumps(current, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, prefs)
+        except OSError:
+            pass
+    try:
+        backup.unlink()
+    except OSError:
+        pass
+    return "reverted" if home_reverted else "kept"
+
+
+def restore_firefox_homepage(backup, urls):
+    backup = Path(backup)
+    prefs = Path(str(backup)[:-len(".koi-backup")])
+    pattern = re.compile(r'^\s*user_pref\("browser\.startup\.homepage",\s*(.+)\);\s*$')
+
+    def read(path):
+        try:
+            return path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
+
+    lines = read(prefs)
+    old_line = next((line for line in read(backup) if pattern.match(line)), None)
+    changed = False
+    output = []
+    for line in lines:
+        match = pattern.match(line)
+        if not match:
+            output.append(line)
+            continue
+        try:
+            value = json.loads(match.group(1))
+        except ValueError:
+            value = None
+        if value not in urls:
+            output.append(line)
+            continue
+        changed = True
+        if old_line is not None:
+            output.append(old_line)
+
+    if changed:
+        tmp = Path(str(prefs) + ".koi-tmp")
+        try:
+            tmp.write_text("\n".join(output) + "\n", encoding="utf-8")
+            os.replace(tmp, prefs)
+        except OSError:
+            pass
+    try:
+        backup.unlink()
+    except OSError:
+        pass
+    return "reverted" if changed else "kept"
+
+
+def find_backups():
+    chromium_backups = []
+    firefox_backups = []
+    for bid in BROWSER_ORDER:
+        cfg = config_dir(bid)
+        if not cfg.is_dir():
+            continue
+        if SPECS[bid]["kind"] == "chromium":
+            chromium_backups.extend(cfg.glob("Preferences.koi-backup"))
+            chromium_backups.extend(cfg.glob("*/Preferences.koi-backup"))
+        else:
+            firefox_backups.extend(cfg.glob("*/prefs.js.koi-backup"))
+    return chromium_backups, firefox_backups
+
+
+def windows_policy_url(bid):
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SPECS[bid]["reg"]) as key:
+            value, _kind = winreg.QueryValueEx(key, "NewTabPageLocation")
+        return value
+    except Exception:
+        return ""
+
+
+def remove_windows_policy(urls):
+    if not IS_WIN:
+        return 0
+    removed = 0
+    try:
+        import winreg
+    except ImportError:
+        return 0
+    for bid in BROWSER_ORDER:
+        if SPECS[bid]["kind"] != "chromium":
+            continue
+        key_path = SPECS[bid]["reg"]
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                                winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+                try:
+                    value, _kind = winreg.QueryValueEx(key, "NewTabPageLocation")
+                except FileNotFoundError:
+                    continue
+                if value in urls:
+                    winreg.DeleteValue(key, "NewTabPageLocation")
+                    removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            continue
+    return removed
+
+
+def mac_policy_state(bid, urls):
+    path = mac_policy_path(bid)
+    if not path.exists():
+        return "none"
+    raw = read_maybe_root(path)
+    if not raw:
+        return "none"
+    try:
+        data = plistlib.loads(raw)
+    except (ValueError, plistlib.InvalidFileException):
+        return "unreadable"
+    if not isinstance(data, dict):
+        return "unreadable"
+    if data.get("NewTabPageLocation") not in urls:
+        return "foreign"
+    return "ours"
+
+
+def remove_mac_policy(bid, urls, dry_run):
+    path = mac_policy_path(bid)
+    state = mac_policy_state(bid, urls)
+    if state not in ("ours",):
+        return state
+    if dry_run:
+        return "dry"
+    raw = read_maybe_root(path)
+    try:
+        data = plistlib.loads(raw or b"{}")
+    except (ValueError, plistlib.InvalidFileException):
+        return "unreadable"
+    if not isinstance(data, dict):
+        return "unreadable"
+    data.pop("NewTabPageLocation", None)
+    if data:
+        return "reverted" if root_write(path, plistlib.dumps(data)) else "failed"
+    return "removed" if as_root_ok(["rm", "-f", str(path)]) else "failed"
+
+
+# ---------------------------------------------------------------------------
+# Uninstall
+# ---------------------------------------------------------------------------
+def uninstall():
+    step("Uninstalling the pond")
+
+    install_dir = STATE["install_dir"]
+    marker = read_marker()
+    installed_url = marker.get("installed", "")
+    default_url = "http://127.0.0.1:%d/" % STATE["port"]
+    urls = {u for u in (installed_url, default_url) if u}
+
+    chromium_policies = []
+    if IS_LINUX:
+        for bid in BROWSER_ORDER:
+            if SPECS[bid]["kind"] != "chromium":
+                continue
+            path = linux_policy_path(bid)
+            if path.is_file():
+                chromium_policies.append(path)
+
+    ff_policy = firefox_policy_path() if IS_LINUX else None
+    ff_state = "none"
+    ff_has_match = False
+    ff_data = None
+    if ff_policy is not None and ff_policy.is_file():
+        try:
+            ff_data = json.loads(ff_policy.read_text(encoding="utf-8"))
+            policies = ff_data.get("policies") or {}
+            home = policies.get("Homepage") or {}
+            if isinstance(home, dict) and home.get("URL") in urls:
+                ff_state = "empty" if len(policies) <= 1 else "merged"
+                ff_has_match = True
+            else:
+                ff_state = "foreign"
+        except (OSError, ValueError):
+            ff_state = "unreadable"
+
+    win_policy_hits = 0
+    if IS_WIN:
+        for bid in BROWSER_ORDER:
+            if SPECS[bid]["kind"] == "chromium" and windows_policy_url(bid) in urls:
+                win_policy_hits += 1
+
+    mac_policy_hits = 0
+    if IS_MAC:
+        for bid in BROWSER_ORDER:
+            if SPECS[bid]["kind"] == "chromium" and mac_policy_state(bid, urls) == "ours":
+                mac_policy_hits += 1
+
+    chrome_backups, ff_backups = find_backups()
+
+    pid = read_pid()
+    unit_present = IS_LINUX and systemd_unit_path().is_file()
+    agent_present = IS_MAC and launch_agent_path().is_file()
+    run_present = IS_WIN and bool(windows_run_value())
+    dir_present = install_dir.is_dir()
+
+    if not (chromium_policies or ff_has_match or unit_present or agent_present
+            or run_present or pid or dir_present or chrome_backups or ff_backups
+            or win_policy_hits or mac_policy_hits):
+        say("")
+        ok("Nothing to remove - no installed pond was found.")
+        note("Looked in %s, the browser profiles and the policy locations." % install_dir)
+        return
+
+    panel_top("Uninstall plan")
+    if IS_WIN:
+        pad_line("Browser policy  remove %d Koi Pond registry value(s)" % win_policy_hits)
+    elif IS_MAC:
+        pad_line("Browser policy  remove %d Koi Pond managed plist(s)" % mac_policy_hits)
+    elif chromium_policies:
+        pad_line("Browser policy  remove %d koi-pond.json file(s)" % len(chromium_policies))
+        for path in chromium_policies:
+            pad_line("                %s" % path)
+    else:
+        pad_line("Browser policy  no Koi Pond policy file found")
+    if IS_LINUX:
+        if ff_state == "merged":
+            pad_line("Firefox policy  remove the Koi Pond Homepage entry")
+        elif ff_state == "empty":
+            pad_line("Firefox policy  remove the last entry (Koi Pond Homepage)")
+        elif ff_state == "unreadable":
+            pad_line("Firefox policy  unreadable - left unchanged")
+        elif ff_state == "foreign":
+            pad_line("Firefox policy  no Koi Pond Homepage - left unchanged")
+        else:
+            pad_line("Firefox policy  not configured")
+    for backup in chrome_backups + ff_backups:
+        pad_line("Homepage        restore the previous value in")
+        pad_line("                %s" % str(backup)[:-len(".koi-backup")])
+    if unit_present:
+        pad_line("Server          stop and remove koi-pond.service")
+    elif agent_present:
+        pad_line("Server          stop and remove the Koi Pond LaunchAgent")
+    elif run_present:
+        pad_line("Server          remove the login Run key")
+    elif pid:
+        pad_line("Server          stop background server (pid %d)" % pid)
+    else:
+        pad_line("Server          no background server recorded")
+    if (install_dir / MARKER_NAME).is_file():
+        pad_line("Files           remove %s" % install_dir)
+    elif dir_present:
+        pad_line("Files           keep %s (no installer marker)" % install_dir)
+    else:
+        pad_line("Files           no installed folder")
+    panel_bottom()
+
+    if not ARGS.yes and not ARGS.dry_run:
+        say("")
+        try:
+            answer = input("  {0}Remove all of the above?{1} [y/N]: ".format(C.bold, C.reset))
+        except (EOFError, KeyboardInterrupt):
+            raise SystemExit(1)
+        if answer.strip().lower() not in ("y", "yes"):
+            say("")
+            say("  Cancelled. Nothing was changed.")
+            return
+
+    step("Removing")
+
+    for path in chromium_policies:
+        if ARGS.dry_run:
+            note("[dry-run] would remove %s" % path)
+        elif as_root_ok(["rm", "-f", str(path)]):
+            ok("Removed %s" % path)
+
+    if ff_has_match and ff_policy is not None:
+        if ARGS.dry_run:
+            note("[dry-run] would remove the Koi Pond Homepage entry from %s" % ff_policy)
+        else:
+            policies = ff_data.get("policies") or {}
+            policies.pop("Homepage", None)
+            ff_data["policies"] = policies
+            if root_write(ff_policy, (json.dumps(ff_data, indent=2) + "\n").encode("utf-8")):
+                ok("Removed the Koi Pond Homepage entry from the Firefox policy.")
+                as_root_ok(["rm", "-f", str(ff_policy) + ".koi-backup"])
+            else:
+                warn("Could not update %s - remove the Homepage entry by hand." % ff_policy)
+
+    if IS_WIN and win_policy_hits:
+        if ARGS.dry_run:
+            note("[dry-run] would remove the Koi Pond NewTabPageLocation registry value(s)")
+        else:
+            removed = remove_windows_policy(urls)
+            if removed:
+                ok("Removed %d Koi Pond registry value(s)." % removed)
+
+    if IS_MAC and mac_policy_hits:
+        for bid in BROWSER_ORDER:
+            if SPECS[bid]["kind"] != "chromium":
+                continue
+            if mac_policy_state(bid, urls) != "ours":
+                continue
+            state = remove_mac_policy(bid, urls, ARGS.dry_run)
+            if state == "dry":
+                note("[dry-run] would remove the Koi Pond entry from %s"
+                     % mac_policy_path(bid))
+            elif state in ("reverted", "removed"):
+                ok("Removed the Koi Pond entry from %s" % mac_policy_path(bid))
+            elif state == "failed":
+                warn("Could not update %s - remove the entry by hand." % mac_policy_path(bid))
+
+    if chrome_backups or ff_backups:
+        names = process_names()
+        if any(browser_running(bid, names) for bid in BROWSER_ORDER):
+            warn("A browser is running; quit it before uninstalling or the restored file may be overwritten.")
+        for backup in chrome_backups:
+            if ARGS.dry_run:
+                note("[dry-run] would restore the homepage in %s"
+                     % str(backup)[:-len(".koi-backup")])
+                continue
+            state = restore_chromium_homepage(backup, urls)
+            if state == "reverted":
+                ok("Restored the previous homepage in %s" % str(backup)[:-len(".koi-backup")])
+            elif state == "kept":
+                note("Homepage in %s was changed since install - left alone."
+                     % str(backup)[:-len(".koi-backup")])
+            else:
+                warn("Could not restore %s - set the homepage by hand."
+                     % str(backup)[:-len(".koi-backup")])
+        for backup in ff_backups:
+            if ARGS.dry_run:
+                note("[dry-run] would restore the homepage in %s"
+                     % str(backup)[:-len(".koi-backup")])
+                continue
+            state = restore_firefox_homepage(backup, urls)
+            if state == "reverted":
+                ok("Restored the previous homepage in %s" % str(backup)[:-len(".koi-backup")])
+            elif state == "kept":
+                note("Homepage in %s was changed since install - left alone."
+                     % str(backup)[:-len(".koi-backup")])
+            else:
+                warn("Could not restore %s - set the homepage by hand."
+                     % str(backup)[:-len(".koi-backup")])
+
+    if ARGS.dry_run:
+        if unit_present:
+            note("[dry-run] would stop and remove koi-pond.service")
+        if agent_present:
+            note("[dry-run] would unload the Koi Pond LaunchAgent")
+        if run_present:
+            note("[dry-run] would remove the login Run key")
+        if pid:
+            note("[dry-run] would stop pid %s" % pid)
+        if (install_dir / MARKER_NAME).is_file():
+            note("[dry-run] would remove %s" % install_dir)
+    else:
+        stop_server(verbose=True)
+        if (install_dir / MARKER_NAME).is_file():
+            try:
+                shutil.rmtree(install_dir)
+                ok("Removed %s." % install_dir)
+            except OSError as exc:
+                warn("Could not remove %s (%s)." % (install_dir, exc))
+        elif dir_present:
+            warn("Left %s alone: it has no installer marker." % install_dir)
+            note("Remove it yourself if you are sure it is the pond copy.")
+
+    say("")
+    if ARGS.dry_run:
+        note("[dry-run] nothing was changed.")
+    else:
+        panel_top("Koi pond is uninstalled")
+        pad_line("Browser policy  cleared where present")
+        pad_line("Homepage        previous value restored where unchanged")
+        pad_line("Server          stopped")
+        pad_line("Files           removed")
+        panel_bottom()
+        say("")
+        note("Restart any open browser so the old homepage goes away.")
+    say("")
+
+
+def windows_run_value():
+    if not IS_WIN:
+        return ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+            value, _kind = winreg.QueryValueEx(key, "KoiPondHomepage")
+        return value
+    except Exception:
+        return ""
+
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+USAGE = """Koi Pond homepage installer (Linux, macOS, Windows)
+
+Usage: python3 install_homepage.py [options]
+
+Options:
+  -b, --browser ID   Skip the picker and use this browser id
+                     (google-chrome, chromium, microsoft-edge, brave,
+                     vivaldi, firefox)
+  -p, --port N       Loopback port for the local server (default 8787)
+  -d, --install-dir  Where to copy the site (default below)
+  -u, --uninstall    Remove the installed files, the local server, restore the
+                     previous homepage and remove the new-tab policy
+      --dry-run      Show every action without changing anything
+  -y, --yes          Accept the final confirmation automatically
+  -h, --help         Show this help
+
+Homepage and Home button are ordinary profile settings you can change in the
+browser at any time. A tiny loopback-only static server gives the page one
+stable http(s) URL. It starts at login through a systemd user service (Linux),
+a LaunchAgent (macOS) or a per-user Run key (Windows).
+
+Chrome, Chromium, Edge and Brave have no setting for a custom new-tab URL, so
+the installer adds one minimal policy key (NewTabPageLocation) for that page
+only. Firefox has no new-tab policy at all; use 'New Tab Override' there.
+
+Default install folder:
+  Linux   ~/.local/share/koi-pond
+  macOS   ~/Library/Application Support/KoiPond
+  Windows %LOCALAPPDATA%\\KoiPond
+"""
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(add_help=False, usage=argparse.SUPPRESS,
+                                     description="Koi Pond homepage installer")
+    parser.add_argument("-b", "--browser", default="")
+    parser.add_argument("-p", "--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("-d", "--install-dir", default="")
+    parser.add_argument("-u", "--uninstall", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("-y", "--yes", action="store_true")
+    parser.add_argument("-h", "--help", action="store_true")
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        print("Unknown option: %s" % unknown[0], file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        raise SystemExit(2)
+    if args.help:
+        print(USAGE)
+        raise SystemExit(0)
+    if not (1 <= args.port <= 65535):
+        die("Port must be between 1 and 65535.")
+    if args.browser and args.browser not in SPECS:
+        die("Unknown browser id '%s'. Use one of: %s"
+            % (args.browser, ", ".join(BROWSER_ORDER)))
+    return args
+
+
+def default_install_dir():
+    if IS_WIN:
+        local = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+        return local / "KoiPond"
+    if IS_MAC:
+        return HOME / "Library" / "Application Support" / "KoiPond"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    return (Path(xdg) if xdg else HOME / ".local" / "share") / "koi-pond"
+
+
+def main(argv=None):
+    global ARGS
+    _init_colours()
+    ARGS = parse_args(sys.argv[1:] if argv is None else argv)
+
+    STATE["install_dir"] = Path(ARGS.install_dir).expanduser().resolve() \
+        if ARGS.install_dir else default_install_dir()
+    STATE["port"] = ARGS.port
+
+    if ARGS.uninstall:
+        uninstall()
+        return 0
+
+    banner_art, banner_lines = render_banner()
+    STATE["banner_art"] = banner_art
+    STATE["banner_lines"] = banner_lines
+
+    check_requirements()
+    choose_browser()
+
+    # A rerun should keep the same URL: stop our own server before probing ports.
+    if (STATE["install_dir"] / MARKER_NAME).is_file() and not ARGS.dry_run:
+        stop_server(verbose=False)
+
+    pick_port()
+    detect_plan()
+    remove_legacy_policy()
+    install_files()
+    start_server()
+    apply_browser_settings()
+    write_new_tab_policy()
+    write_marker()
+    finish()
+    return 0
+
+
+ARGS = None
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\n  Interrupted. Nothing else was changed.")
+        sys.exit(130)
