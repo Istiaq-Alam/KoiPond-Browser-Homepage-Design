@@ -31,12 +31,20 @@ is never stored or sent anywhere. See [Privacy](#privacy).
 
 ### Automatic load from the Python installer
 
-`python3 install_homepage.py --extension` stages the build and can launch
-Chromium, Edge, Brave or Vivaldi with the staged folder already loaded, so the
-extension card appears in the panel without a manual load. Close the browser
-first; a running instance ignores the load flag. Google Chrome 137+ ignores
-automatic unpacked loading for security; use the one-time **Load unpacked**
-confirmation there.
+`python3 install_homepage.py --extension` first asks which installed browser
+should receive the extension, then targets only that browser. Skip the picker
+with `--browser`, for example:
+
+```bash
+python3 install_homepage.py --extension --browser microsoft-edge
+```
+
+Chromium, Edge, Brave and Vivaldi can launch with the staged folder already
+loaded, so the extension card appears in the panel without a manual load. Close
+the browser first; a running instance ignores the load flag. Google Chrome 137+
+ignores automatic unpacked loading for security; use the one-time **Load
+unpacked** confirmation there. Firefox opens `about:debugging` for **Load
+Temporary Add-on** instead.
 
 ## Website customizer
 
@@ -202,14 +210,16 @@ changed, writes `dist/koi-pond-browser-homepage/` and packs
 `--no-zip` stages only, `--output DIR` writes elsewhere, and `--no-bundle` skips
 esbuild.
 
-The installer can stage the build for you and print the load steps:
+The installer can stage the build for you and print the load steps for the
+browser you choose:
 
 ```bash
 python3 install_homepage.py --extension
 ```
 
 Set `EXTENSION_STORE_URL` near the top of `install_homepage.py` after publishing
-to offer the one-click store install instead of the unpacked instructions.
+to offer the one-click store install to Chromium targets instead of the unpacked
+instructions. Firefox targets use its temporary-add-on flow.
 
 ## Publish to the Chrome Web Store
 

@@ -28,8 +28,9 @@ irm https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/head
 
 If the `py` launcher is not installed, use `python` instead of `py -3`.
 
-The installer downloads the current source into a temporary folder, builds the
-extension from the committed bundle, and stages it in a stable folder:
+The installer asks which installed browser should receive the extension, then
+downloads the current source into a temporary folder, builds the extension from
+the committed bundle, and stages it in a stable folder:
 
 | System | Staged extension |
 | --- | --- |
@@ -47,15 +48,26 @@ extension from the committed bundle, and stages it in a stable folder:
   Temporary add-ons disappear when Firefox restarts; use a signed build for a
   permanent install.
 
-On Chromium, Edge, Brave and Vivaldi the installer can open the browser with the
-staged extension already loaded (for that browser session), so its card appears
-in the extension panel; close that browser first, since a running instance
-ignores the load flag. Google Chrome 137+ requires one **Load unpacked**
-confirmation for security reasons; the installer opens the panel for that step.
-For a permanent one-click install, publish to the Chrome Web Store as described
-below.
+The installer targets only the browser you choose. To skip the picker, pass its
+id with `--browser`:
 
-Chrome will ask to read your browsing history. It is used only for the
+```bash
+python3 install_homepage.py --extension --browser microsoft-edge
+```
+
+Available ids are `google-chrome`, `chromium`, `microsoft-edge`, `brave`,
+`vivaldi` and `firefox`. If the browser is already running, close it before
+installing so Chromium can load the staged folder automatically.
+
+On Chromium, Edge, Brave and Vivaldi the installer can open the chosen browser
+with the staged extension already loaded (for that browser session), so its
+card appears in the extension panel. Google Chrome 137+ requires one **Load
+unpacked** confirmation for security reasons; the installer opens that browser's
+panel for the step. Firefox opens `about:debugging` for **Load Temporary
+Add-on**. For a permanent one-click install, publish to the Chrome Web Store as
+described below.
+
+The browser will ask to read your browsing history. It is used only for the
 recent-sites row; nothing is stored or sent anywhere. Sites already in your
 shortcuts are skipped, and the row hides when history is unavailable. More
 detail on updates, privacy, Firefox and Safari is in
@@ -235,8 +247,9 @@ mouse:
 | `Enter`, `Space`, left click | Select |
 | `q` | Quit without changing anything |
 
-When there is no terminal or `--browser` is passed, the installer falls back to a
-numbered prompt. Extension mode does not ask for a browser.
+Extension mode uses the same picker. When there is no terminal, it uses the
+first detected browser; pass `--browser` to choose explicitly. In homepage mode
+the picker is also used before the install plan is shown.
 
 ### Installer options
 

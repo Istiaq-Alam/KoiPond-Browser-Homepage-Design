@@ -4,10 +4,11 @@ KoiPond-Browser-Homepage installer — Linux, macOS and Windows.
 
 Two modes, asked at startup:
 
-  * KoiPond-Browser-Homepage extension (the main target) — uses dist/,
-    stages it in a stable folder and walks through loading it from
-    chrome://extensions (or opens the Chrome Web Store listing once
-    EXTENSION_STORE_URL is filled in after publishing).
+  * KoiPond-Browser-Homepage extension (the main target) — asks which installed
+    browser should get it, stages it in a stable folder and opens only that
+    browser's extension page (or the Chrome Web Store listing once
+    EXTENSION_STORE_URL is filled in after publishing). Firefox uses its
+    temporary-add-on page.
   * Local homepage — copies the pond to a stable install folder, serves it on a
     loopback HTTP port and points the browser's homepage and Home button at it,
     plus its new-tab page where the browser allows that.
@@ -51,7 +52,6 @@ import tarfile
 import tempfile
 import time
 import urllib.request
-import webbrowser
 from pathlib import Path, PurePosixPath
 
 # ---------------------------------------------------------------------------
@@ -697,20 +697,7 @@ def check_requirements():
 # ---------------------------------------------------------------------------
 # Browser selection
 # ---------------------------------------------------------------------------
-def show_browser_table(found):
-    panel_top("Installation target")
-    names = process_names()
-    for i, entry in enumerate(found, 1):
-        bid = entry["id"]
-        state = "  running" if browser_running(bid, names) else (
-            "" if entry["bin"] else "  not launched yet")
-        pad_line("%s %d. %-16s %-30s%s" % ("[*]", i, SPECS[bid]["name"],
-                                           entry["version"], state))
-        pad_line("      profile: " + entry["config"])
-    panel_bottom()
-
-
-def choose_browser():
+def choose_browser(prompt="Which browser should get the pond?"):
     step("Scanning for installed browsers")
     found = scan_browsers()
     if not found:
@@ -737,31 +724,16 @@ def choose_browser():
                 labels.append("%-16s %-38s%s" % (
                     SPECS[entry["id"]]["name"],
                     entry["version"].split(" built")[0][:38], suffix))
-        picker = Picker(labels, "Which browser should get the pond?",
-                        STATE["banner_art"], STATE["banner_lines"])
+        picker = Picker(labels, prompt, STATE["banner_art"], STATE["banner_lines"])
         index = picker.run()
         if index is None:
             say("\n  Nothing was changed.")
             raise SystemExit(0)
         selected = found[index]
     else:
-        say("")
-        show_browser_table(found)
-        say("")
-        while True:
-            try:
-                answer = input("  {0}Which browser should get the pond?{1} [1-{2}, q to quit]: "
-                               .format(C.bold, C.reset, len(found))).strip()
-            except (EOFError, KeyboardInterrupt):
-                raise SystemExit(1)
-            if answer.lower() == "q":
-                say("")
-                say("  Nothing was changed.")
-                raise SystemExit(0)
-            if answer.isdigit() and 1 <= int(answer) <= len(found):
-                selected = found[int(answer) - 1]
-                break
-            warn("Enter a number between 1 and %d." % len(found))
+        selected = found[0]
+        note("No terminal: using %s. Pass --browser ID to choose."
+             % SPECS[selected["id"]]["name"])
 
     STATE["browser"] = selected
     ok("Selected: " + SPECS[selected["id"]]["name"])
@@ -2220,15 +2192,15 @@ USAGE = """KoiPond-Browser-Homepage installer (Linux, macOS, Windows)
 Usage: python3 install_homepage.py [options]
 
 Modes (asked at startup; extension is the default):
-      --extension    Build/stage the KoiPond-Browser-Homepage extension and
-                     show the install steps (or open the store listing once
-                     it is published)
+      --extension    Ask which browser should get the KoiPond-Browser-Homepage
+                     extension, then stage it and show that browser's install
+                     steps (or open the store listing once it is published)
       --homepage     Install the page locally as the browser homepage + server
 
 Options:
-  -b, --browser ID   Skip the picker and use this browser id (homepage mode)
-                     (google-chrome, chromium, microsoft-edge, brave,
-                     vivaldi, firefox)
+  -b, --browser ID   Skip the picker and use this browser id (extension or
+                     homepage mode) (google-chrome, chromium, microsoft-edge,
+                     brave, vivaldi, firefox)
   -p, --port N       Loopback port for the local server (default 8787)
   -d, --install-dir  Where to copy the site (default below)
   -u, --uninstall    Remove the local homepage install, server and policies
@@ -2240,13 +2212,16 @@ Options:
   -y, --yes          Accept the final confirmation automatically
   -h, --help         Show this help
 
-Extension mode stages dist/koi-pond-browser-homepage in a stable folder and walks through
-chrome://extensions -> Developer mode -> Load unpacked. Chromium, Edge, Brave
-and Vivaldi can open with the staged extension already loaded; Google Chrome
-137+ requires the one-time Load unpacked confirmation. Set EXTENSION_STORE_URL
-near the top of this script after publishing to the Chrome Web Store to offer
-the one-click store install instead. The extension keeps working offline and
-requests browsing history only for the recent-sites row.
+Extension mode asks which installed browser should receive the extension, then
+stages dist/koi-pond-browser-homepage in a stable folder and opens only that
+browser. Pass --browser ID to skip the picker (for example --browser
+microsoft-edge). Chromium, Edge, Brave and Vivaldi can open with the staged
+extension already loaded; Google Chrome 137+ requires the one-time Load unpacked
+confirmation. Firefox opens about:debugging for Load Temporary Add-on. Set
+EXTENSION_STORE_URL near the top of this script after publishing to the Chrome
+Web Store to offer the one-click Chromium store install instead. The extension
+keeps working offline and requests browsing history only for the recent-sites
+row.
 
 Homepage and Home button are ordinary profile settings you can change in the
 browser at any time. A tiny loopback-only static server gives the page one
@@ -2424,47 +2399,72 @@ def stage_extension(build):
     return dest
 
 
-def open_extensions_page():
-    found = [entry for entry in scan_browsers()
-             if SPECS[entry["id"]]["kind"] == "chromium" and entry["bin"]]
-    if not found:
-        note("No Chromium browser was detected; open chrome://extensions by hand.")
+def open_browser_url(entry, url):
+    """Open a URL in one specific browser, never the desktop default."""
+    if not entry or not entry.get("bin"):
         return False
-    entry = found[0]
     kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
     try:
-        subprocess.Popen([entry["bin"], "chrome://extensions/"],
+        subprocess.Popen([entry["bin"], url],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **kwargs)
+        return True
     except OSError:
-        note("Could not open %s; open chrome://extensions by hand." % entry["bin"])
         return False
-    ok("Opened chrome://extensions in %s." % SPECS[entry["id"]]["name"])
+
+
+def extensions_url(bid):
+    return ("about:debugging#/runtime/this-firefox"
+            if SPECS[bid]["kind"] == "firefox" else "chrome://extensions/")
+
+
+def open_extensions_page(browser=None):
+    entry = browser or STATE.get("browser")
+    if not entry:
+        found = [item for item in scan_browsers()
+                 if SPECS[item["id"]]["kind"] == "chromium" and item["bin"]]
+        if not found:
+            note("No Chromium browser was detected; open chrome://extensions by hand.")
+            return False
+        entry = found[0]
+    url = extensions_url(entry["id"])
+    if not open_browser_url(entry, url):
+        note("Could not open %s; open %s by hand." % (entry["bin"], url))
+        return False
+    ok("Opened %s in %s." % (url, SPECS[entry["id"]]["name"]))
     return True
 
 
-def launch_browser_with_extension(dest):
-    """Open the extension panel, loading the staged folder where allowed.
+def launch_browser_with_extension(dest, browser=None):
+    """Open the selected browser's extension panel, loading where allowed.
 
-    Chromium, Edge, Brave and Vivaldi accept --load-extension. Google Chrome
-    branded builds ignore it from Chrome 137, and a running browser instance
-    cannot be given a new load flag; in both cases the panel is opened for the
-    one-time Load unpacked confirmation instead.
+    Only the browser chosen by the user is launched. Chromium, Edge, Brave and
+    Vivaldi accept --load-extension; Google Chrome ignores it from Chrome 137.
+    Firefox opens its temporary-add-on page for the manual picker.
     """
-    found = [entry for entry in scan_browsers()
-             if SPECS[entry["id"]]["kind"] == "chromium" and entry["bin"]]
-    if not found:
-        note("No Chromium browser was detected; open chrome://extensions by hand.")
+    entry = browser or STATE.get("browser")
+    if not entry:
+        note("No target browser was selected; open the extension panel by hand.")
+        return False
+    bid = entry["id"]
+    name = SPECS[bid]["name"]
+    if not entry.get("bin"):
+        note("%s was detected by profile only; open %s by hand."
+             % (name, extensions_url(bid)))
         return False
 
-    # Prefer a closed, non-Google-Chrome build: it can actually take the
-    # --load-extension flag. If every candidate is running, just open its panel.
-    names = process_names()
-    found.sort(key=lambda item: (browser_running(item["id"], names),
-                                 item["id"] == "google-chrome"))
-    entry = found[0]
-    running = browser_running(entry["id"], names)
-    branded_chrome = entry["id"] == "google-chrome"
+    if SPECS[bid]["kind"] == "firefox":
+        url = extensions_url(bid)
+        if not open_browser_url(entry, url):
+            note("Could not open %s; open %s by hand." % (name, url))
+            return False
+        ok("Opened %s." % name)
+        note("Use Load Temporary Add-on and choose manifest.json in %s." % dest)
+        note("Firefox removes temporary add-ons when it restarts.")
+        return True
+
+    running = browser_running(bid)
+    branded_chrome = bid == "google-chrome"
     command = [entry["bin"]]
     if not running and not branded_chrome:
         command.append("--load-extension=%s" % dest)
@@ -2474,21 +2474,20 @@ def launch_browser_with_extension(dest):
         subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **kwargs)
     except OSError:
-        note("Could not open %s; open chrome://extensions by hand." % entry["bin"])
+        note("Could not open %s; open chrome://extensions by hand." % name)
         return False
 
     if running:
         note("%s is already running, so the staged extension could not be added "
              "automatically. Close the browser and rerun this installer, or use "
-             "Load unpacked in the panel that just opened."
-             % SPECS[entry["id"]]["name"])
+             "Load unpacked in the panel that just opened." % name)
     elif branded_chrome:
         note("Google Chrome requires Developer mode + Load unpacked for this "
              "one-time confirmation; Chrome 137+ ignores automatic loading.")
     else:
-        ok("Opened %s with the extension loaded." % SPECS[entry["id"]]["name"])
+        ok("Opened %s with the extension loaded." % name)
         note("The card stays in the extension panel for this browser session.")
-    ok("Opened the extension panel in %s." % SPECS[entry["id"]]["name"])
+    ok("Opened the extension panel in %s." % name)
     return True
 
 
@@ -2590,6 +2589,11 @@ def uninstall_extension():
 
 
 def install_extension():
+    if not STATE.get("browser"):
+        choose_browser("Which browser should get the extension?")
+    browser = STATE["browser"]
+    spec = SPECS[browser["id"]]
+
     step("Preparing the KoiPond-Browser-Homepage extension")
     build = extension_build_dir()
     has_build = (build / "manifest.json").is_file()
@@ -2606,44 +2610,57 @@ def install_extension():
     store = EXTENSION_STORE_URL.strip()
 
     step("Extension ready")
-    panel_top("KoiPond-Browser-Homepage extension")
-    if store:
-        pad_line("Store        " + store)
-    pad_line("Version      " + version)
-    pad_line("Build folder " + str(dest))
+    panel_top("Extension install target")
+    pad_line("Browser        " + spec["name"])
+    pad_line("Version        " + version)
+    pad_line("Build folder   " + str(dest))
+    if store and spec["kind"] == "chromium":
+        pad_line("Store          " + store)
     panel_bottom()
     say("")
 
-    if store:
-        note("Install from the Chrome Web Store: Add to Chrome, confirm, then open a new tab.")
-    else:
-        note("The Chrome Web Store listing is not set in this script yet.")
-        note("After publishing, set EXTENSION_STORE_URL near the top of this script.")
-        note("For now, load the staged build below (it stays usable until removed).")
+    if spec["kind"] == "firefox":
+        note("This install targets %s only; no other browser is opened." % spec["name"])
+        note("Firefox has no one-click store URL configured in this installer yet.")
         say("")
+        panel_top("Load the build in " + spec["name"])
+        pad_line("Debugging      about:debugging#/runtime/this-firefox")
+        pad_line("  1. Click Load Temporary Add-on...")
+        pad_line("  2. Select manifest.json in %s" % dest)
+        pad_line("  3. Open a new tab (Ctrl/Cmd+T).")
+        pad_line("Temporary     removed when Firefox restarts")
+        panel_bottom()
+        say("")
+        note("Firefox asks for browsing history; it is used only for the recent-sites row.")
+        note("For a permanent install, use a signed Firefox build.")
+    else:
+        note("This install targets %s only; no other browser is opened." % spec["name"])
+        if store:
+            note("Install from the Chrome Web Store in %s, then open a new tab."
+                 % spec["name"])
+        else:
+            note("The Chrome Web Store listing is not set in this script yet.")
+            note("After publishing, set EXTENSION_STORE_URL near the top of this script.")
+            note("For now, load the staged build below (it stays usable until removed).")
+        say("")
+        panel_top("Load the unpacked build in " + spec["name"])
+        pad_line("Extensions     chrome://extensions/")
+        pad_line("  1. Turn on Developer mode.")
+        pad_line("  2. Load unpacked -> %s" % dest)
+        pad_line("  3. Open a new tab (Ctrl/Cmd+T).")
+        pad_line("Toolbar icon  opens the full website customizer.")
+        panel_bottom()
+        say("")
+        note("The browser asks for browsing history; it is used only for the recent-sites row.")
+        note("If the extension was already loaded, click Reload on its card after staging.")
+        note("Remove it later with: python3 install_homepage.py --uninstall-extension")
 
-    panel_top("Load the unpacked build")
-    pad_line("Chrome / Edge / Brave  chrome://extensions")
-    pad_line("  1. Turn on Developer mode.")
-    pad_line("  2. Load unpacked -> %s" % dest)
-    pad_line("  3. Open a new tab (Ctrl/Cmd+T).")
-    pad_line("Toolbar icon  opens the full website customizer.")
-    pad_line("Firefox                about:debugging#/runtime/this-firefox")
-    pad_line("  Load Temporary Add-on -> manifest.json in the build folder.")
-    panel_bottom()
-    say("")
-    note("Chrome asks for browsing history; it is used only for the recent-sites row.")
-    note("If the extension was already loaded, click Reload on its card after staging.")
-    note("Remove it later with: python3 install_homepage.py --uninstall-extension")
-
-    if store and not ARGS.dry_run and not ARGS.no_open:
-        try:
-            webbrowser.open(store)
-        except Exception:
-            pass
+    if store and spec["kind"] == "chromium" and not ARGS.dry_run and not ARGS.no_open:
+        if not open_browser_url(browser, store):
+            note("Could not open the store in %s; open it by hand." % spec["name"])
     if not ARGS.dry_run and not ARGS.no_open and sys.stdin.isatty() and sys.stdout.isatty():
         say("")
-        launch_browser_with_extension(dest)
+        launch_browser_with_extension(dest, browser)
     if ARGS.dry_run:
         note("[dry-run] nothing was changed.")
 
