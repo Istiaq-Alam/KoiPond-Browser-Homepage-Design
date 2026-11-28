@@ -7,7 +7,7 @@ do something else.
 
 ## What this is
 
-This is an interactive koi pond (锦鲤池) rendered on a single full-screen canvas.
+This is an interactive koi pond rendered on a single full-screen canvas.
 The light, colour and falling petals follow your real clock: bright at noon, warm at
 dusk, cool and dim at night. Move the cursor to ripple the water, click to feed the
 koi, and they scatter when you come too close.
