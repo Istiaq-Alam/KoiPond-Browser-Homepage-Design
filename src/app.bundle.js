@@ -2787,15 +2787,22 @@
   // src/ui/top-stack.js
   var CSS2 = `
 #koi-top-stack {
+    /* The column's gap is a variable so children can compensate against it and
+       expose an exact spacing of their own (the shortcuts dock does this). */
+    --koi-stack-gap: clamp(10px, 1.6vh, 16px);
+    /* Where the whole block (greeting + search + shortcuts) starts vertically.
+       Keep it as one value so the three stay together; the usual column gap
+       (with the shortcuts dock's own compensation) handles the spaces inside. */
+    --koi-stack-top: clamp(72px, 24.5vh, 340px);
     position: fixed;
-    top: clamp(12px, 3.6vh, 34px);
+    top: var(--koi-stack-top);
     left: 50%;
     transform: translateX(-50%);
     z-index: 12;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(10px, 1.6vh, 16px);
+    gap: var(--koi-stack-gap);
     width: min(620px, 52vw);
     box-sizing: border-box;
     pointer-events: none;   /* the column itself must not eat pond clicks */
@@ -2806,17 +2813,22 @@
    windows where a centred bar would reach under the clock's date line. */
 @media (max-width: 1100px), (min-width: 721px) and (max-aspect-ratio: 14 / 9) {
     #koi-top-stack {
-        top: calc(10.5vh + 12.7vmin + 10px);
-        gap: 8px;
+        --koi-stack-gap: 8px;
+        /* Follow the same ~quarter-height placement, but never start higher
+           than the point that clears the clock on narrow/square windows. */
+        --koi-stack-top: max(clamp(72px, 24.5vh, 340px),
+                              calc(10.5vh + 12.7vmin + 10px));
+        top: var(--koi-stack-top);
+        gap: var(--koi-stack-gap);
         width: min(620px, calc(100vw - 24px));
     }
 }
 @media (max-width: 380px) {
     #koi-top-stack { width: calc(100vw - 16px); }
 }
-/* Short, wide windows keep the top placement, so the column starts higher. */
+/* Short, wide windows tighten the internal gaps to keep the block compact. */
 @media (max-height: 560px) and (min-width: 1101px) {
-    #koi-top-stack { top: 8px; gap: 8px; }
+    #koi-top-stack { --koi-stack-gap: 8px; gap: var(--koi-stack-gap); }
 }
 `;
   function ensureTopStack() {
@@ -3423,12 +3435,11 @@
   var CSS5 = `
 #koi-shortcuts {
     /* \u2500\u2500 Placement \u2500\u2500
-       Extra air between the search bar and this dock. The top stack's own gap
-       applies as well, so the visible space is that gap + this value. Set it
-       to 0 to use the column gap alone. The column itself (top / width / gap)
-       is tuned in src/ui/top-stack.js. */
-    --koi-shortcut-offset: 12px;
-    margin-top: var(--koi-shortcut-offset);
+       Exact visible gap between the search bar and this dock, in one number.
+       The parent column's own gap is subtracted from it, so changing this is
+       all that is needed (the top stack's gap is tuned in src/ui/top-stack.js). */
+    --koi-shortcut-gap: 30px;
+    margin-top: calc(var(--koi-shortcut-gap) - var(--koi-stack-gap, 0px));
 
     /* A dock, not a second bar: as wide as its tiles, capped by the column. */
     width: max-content;

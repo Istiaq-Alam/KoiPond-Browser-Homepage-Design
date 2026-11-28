@@ -102,12 +102,11 @@ function attachFavicon(mark, url) {
 const CSS = `
 #koi-shortcuts {
     /* ── Placement ──
-       Extra air between the search bar and this dock. The top stack's own gap
-       applies as well, so the visible space is that gap + this value. Set it
-       to 0 to use the column gap alone. The column itself (top / width / gap)
-       is tuned in src/ui/top-stack.js. */
-    --koi-shortcut-offset: 20px;
-    margin-top: var(--koi-shortcut-offset);
+       Exact visible gap between the search bar and this dock, in one number.
+       The parent column's own gap is subtracted from it, so changing this is
+       all that is needed (the top stack's gap is tuned in src/ui/top-stack.js). */
+    --koi-shortcut-gap: 30px;
+    margin-top: calc(var(--koi-shortcut-gap) - var(--koi-stack-gap, 0px));
 
     /* A dock, not a second bar: as wide as its tiles, capped by the column. */
     width: max-content;
