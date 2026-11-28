@@ -72,8 +72,43 @@ const DEFAULTS = [
 const DEFAULT_ICONS = {};
 DEFAULTS.forEach(item => { DEFAULT_ICONS[item.url] = item.icon; });
 
+/* Custom links borrow the site's favicon; the coloured initial underneath is
+ * the offline fallback. Only the hostname is sent, and only when there is a
+ * connection to try. Change this URL to use another favicon service. */
+const FAVICON_ENDPOINT = 'https://www.google.com/s2/favicons?sz=64&domain=';
+
+function attachFavicon(mark, url) {
+    if (navigator.onLine === false) return;
+    let host = '';
+    try { host = new URL(url).hostname; } catch (e) { return; }
+    if (!host) return;
+    const img = document.createElement('img');
+    img.className = 'koi-shortcut-favicon';
+    img.alt = '';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.src = FAVICON_ENDPOINT + encodeURIComponent(host);
+    img.addEventListener('load', () => {
+        img.classList.add('loaded');
+        mark.classList.add('has-favicon');
+    });
+    img.addEventListener('error', () => {
+        img.remove();
+        mark.classList.remove('has-favicon');   // the letter becomes visible again
+    });
+    mark.appendChild(img);
+}
+
 const CSS = `
 #koi-shortcuts {
+    /* ── Placement ──
+       Extra air between the search bar and this dock. The top stack's own gap
+       applies as well, so the visible space is that gap + this value. Set it
+       to 0 to use the column gap alone. The column itself (top / width / gap)
+       is tuned in src/ui/top-stack.js. */
+    --koi-shortcut-offset: 20px;
+    margin-top: var(--koi-shortcut-offset);
+
     /* A dock, not a second bar: as wide as its tiles, capped by the column. */
     width: max-content;
     max-width: 100%;
@@ -124,9 +159,39 @@ const CSS = `
     background: rgba(255,255,255,0.045);
     color: var(--koi-ink, #f1efdf);
     text-decoration: none;
+    cursor: grab;
+    /* The dock is draggable with mouse, pen and touch; this stops the browser
+       from turning a touch drag into a scroll/cancel. */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
     transition: background 0.18s ease, border-color 0.18s ease,
                 transform 0.18s ease, box-shadow 0.18s ease;
 }
+#koi-shortcuts.dragging,
+#koi-shortcuts.dragging .koi-shortcut { cursor: grabbing; }
+.koi-shortcut-cell.koi-drag-source { opacity: 0.26; }
+.koi-shortcut-cell.koi-drag-source .koi-shortcut {
+    background: rgba(255,255,255,0.03);
+    border-color: rgba(255,255,255,0.14);
+}
+.koi-drag-ghost {
+    position: fixed;
+    z-index: 70;
+    margin: 0;
+    pointer-events: none;
+    opacity: 0.96;
+    filter: drop-shadow(0 14px 24px rgba(0,14,15,0.36));
+    transform-origin: 50% 50%;
+    will-change: transform;
+}
+.koi-drag-ghost .koi-shortcut {
+    background: rgba(255,255,255,0.17);
+    border-color: rgba(255,255,255,0.30);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.30);
+}
+.koi-drag-ghost .koi-shortcut-remove { display: none; }
 .koi-shortcut:hover {
     background: rgba(255,255,255,0.12);
     border-color: rgba(255,255,255,0.20);
@@ -139,6 +204,14 @@ const CSS = `
     outline-offset: 2px;
 }
 .koi-shortcut svg { width: 24px; height: 24px; display: block; }
+.koi-shortcut-mark {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
 .koi-shortcut-letter {
     width: 28px;
     height: 28px;
@@ -155,7 +228,22 @@ const CSS = `
     font-weight: 700;
     letter-spacing: 0.02em;
     line-height: 1;
+    transition: opacity 0.18s ease;
 }
+/* The favicon fades in over the letter once the network fetch succeeds; if it
+   never does (offline, blocked, missing), the letter stays as the fallback. */
+.koi-shortcut-mark.has-favicon .koi-shortcut-letter { opacity: 0; }
+.koi-shortcut-favicon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 7px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+.koi-shortcut-favicon.loaded { opacity: 1; }
 
 /* The remove control only exists on hover/focus: at rest the dock is icons. */
 .koi-shortcut-remove {
@@ -288,7 +376,8 @@ const CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
     #koi-shortcuts { transition: none; transform: none; }
-    .koi-shortcut, .koi-shortcut-add, .koi-shortcut-remove { transition: none; }
+    .koi-shortcut, .koi-shortcut-add, .koi-shortcut-remove,
+    .koi-shortcut-favicon, .koi-shortcut-letter { transition: none; }
 }
 `;
 
@@ -389,6 +478,8 @@ export function createShortcuts() {
 
     let items = loadItems();
     let editing = false;
+    let dragState = null;
+    let suppressClick = false;
 
     function setError(text) {
         errorEl.textContent = text || '';
@@ -404,12 +495,16 @@ export function createShortcuts() {
     function tileFor(item) {
         const cell = document.createElement('div');
         cell.className = 'koi-shortcut-cell';
+        cell.dataset.name = item.name;
+        cell.dataset.url = item.url;
 
         const link = document.createElement('a');
         link.className = 'koi-shortcut';
         link.href = item.url;
         link.title = item.name;
+        link.draggable = false;
         link.setAttribute('aria-label', item.name);
+        link.addEventListener('pointerdown', event => beginDrag(event, cell, link));
 
         const known = DEFAULT_ICONS[item.url];
         if (known) {
@@ -418,12 +513,16 @@ export function createShortcuts() {
             mark.innerHTML = known;
             link.appendChild(mark);
         } else {
+            const mark = document.createElement('span');
+            mark.className = 'koi-shortcut-mark';
             const letter = document.createElement('span');
             letter.className = 'koi-shortcut-letter';
             letter.setAttribute('aria-hidden', 'true');
             letter.style.setProperty('--koi-shortcut-h', String(hueFor(item.url)));
             letter.textContent = (item.name.match(/[a-z0-9]/i) || [item.name.charAt(0) || '?'])[0].toUpperCase();
-            link.appendChild(letter);
+            mark.appendChild(letter);
+            attachFavicon(mark, item.url);
+            link.appendChild(mark);
         }
 
         const remove = document.createElement('button');
@@ -447,7 +546,7 @@ export function createShortcuts() {
 
     function addTile() {
         const cell = document.createElement('div');
-        cell.className = 'koi-shortcut-cell';
+        cell.className = 'koi-shortcut-cell koi-add-cell';
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'koi-shortcut-add';
@@ -469,6 +568,148 @@ export function createShortcuts() {
         const cells = items.length + (hasAdd ? 1 : 0);
         grid.style.setProperty('--koi-shortcut-cols', String(Math.max(1, Math.min(cells, 6))));
     }
+
+    /* ── Drag to reorder ──
+     * Pointer events rather than HTML5 drag-and-drop: the latter never fires on
+     * touch. A 6px threshold keeps a normal click a click; after that a clone
+     * follows the pointer while the real cell is moved through the grid, so the
+     * other tiles reflow live. On release the DOM order becomes the saved order. */
+
+    function beginDrag(event, cell, link) {
+        if (editing || dragState) return;
+        if (event.button !== 0 || event.isPrimary === false) return;
+        dragState = {
+            cell, link,
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            moved: false,
+            ghost: null,
+            startOrder: items.map(item => item.url)
+        };
+        window.addEventListener('pointermove', onDragMove, { passive: false });
+        window.addEventListener('pointerup', onDragEnd);
+        window.addEventListener('pointercancel', onDragCancel);
+    }
+
+    function startDrag(event) {
+        const drag = dragState;
+        const rect = drag.cell.getBoundingClientRect();
+        drag.moved = true;
+        drag.cell.classList.add('koi-drag-source');
+        box.classList.add('dragging');
+
+        const ghost = drag.cell.cloneNode(true);
+        ghost.classList.add('koi-drag-ghost');
+        ghost.classList.remove('koi-drag-source');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.left = rect.left + 'px';
+        ghost.style.top = rect.top + 'px';
+        ghost.style.width = rect.width + 'px';
+        ghost.style.height = rect.height + 'px';
+        ghost.style.transform = 'translate(0px, 0px) scale(1.07)';
+        document.body.appendChild(ghost);
+        drag.ghost = ghost;
+
+        try { drag.link.setPointerCapture(drag.pointerId); } catch (e) { /* pointer already gone */ }
+    }
+
+    function onDragMove(event) {
+        const drag = dragState;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        if (!drag.moved) {
+            const dx = event.clientX - drag.startX;
+            const dy = event.clientY - drag.startY;
+            if (Math.sqrt(dx * dx + dy * dy) < 6) return;
+            startDrag(event);
+        }
+        event.preventDefault();
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (drag.ghost) {
+            drag.ghost.style.transform = 'translate(' + dx + 'px, ' + dy + 'px) scale(1.07)';
+        }
+        reorderAt(event.clientX, event.clientY);
+    }
+
+    function reorderAt(x, y) {
+        const drag = dragState;
+        const under = document.elementFromPoint(x, y);
+        if (!under || !under.closest) return;
+        const target = under.closest('.koi-shortcut-cell');
+        if (!target || target === drag.cell || target.contains(drag.cell)) return;
+        if (!grid.contains(target)) return;
+
+        // The add tile always stays last: dropping on it appends before it.
+        if (target.classList.contains('koi-add-cell')) {
+            grid.insertBefore(drag.cell, target);
+            return;
+        }
+        const rect = target.getBoundingClientRect();
+        const after = (x - (rect.left + rect.width / 2)) +
+                      (y - (rect.top + rect.height / 2)) > 0;
+        grid.insertBefore(drag.cell, after ? target.nextSibling : target);
+    }
+
+    function cleanupDragListeners(drag) {
+        window.removeEventListener('pointermove', onDragMove);
+        window.removeEventListener('pointerup', onDragEnd);
+        window.removeEventListener('pointercancel', onDragCancel);
+        try { drag.link.releasePointerCapture(drag.pointerId); } catch (e) { /* already released */ }
+    }
+
+    function onDragEnd(event) {
+        const drag = dragState;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        cleanupDragListeners(drag);
+        if (!drag.moved) {
+            dragState = null;
+            return;                       // a plain click still navigates
+        }
+
+        if (drag.ghost) drag.ghost.remove();
+        drag.cell.classList.remove('koi-drag-source');
+        box.classList.remove('dragging');
+        suppressClick = true;
+        window.setTimeout(() => { suppressClick = false; }, 80);
+
+        const ordered = Array.from(grid.querySelectorAll('.koi-shortcut-cell:not(.koi-add-cell)'))
+            .map(cell => ({ name: cell.dataset.name, url: cell.dataset.url }));
+        const changed = ordered.length === drag.startOrder.length &&
+            ordered.some((entry, index) => entry.url !== drag.startOrder[index]);
+        dragState = null;
+
+        if (changed) {
+            items = ordered
+                .map(entry => ({ name: sanitizeName(entry.name, entry.url), url: normalizeUrl(entry.url) }))
+                .filter(entry => entry.url);
+            persist();
+            render();
+        }
+    }
+
+    function onDragCancel() {
+        const drag = dragState;
+        if (!drag) return;
+        cleanupDragListeners(drag);
+        if (drag.ghost) drag.ghost.remove();
+        drag.cell.classList.remove('koi-drag-source');
+        box.classList.remove('dragging');
+        dragState = null;
+        render();                          // restore the saved order
+    }
+
+    box.addEventListener('click', event => {
+        if (!suppressClick) return;
+        const link = event.target.closest && event.target.closest('.koi-shortcut');
+        if (!link) return;
+        event.preventDefault();
+        event.stopPropagation();
+        suppressClick = false;
+    }, true);
+    box.addEventListener('dragstart', event => {
+        if (event.target.closest && event.target.closest('.koi-shortcut')) event.preventDefault();
+    });
 
     function openForm() {
         if (editing || items.length >= MAX_SHORTCUTS) return;
@@ -530,6 +771,7 @@ export function createShortcuts() {
     document.addEventListener('pointerdown', onOutsidePointer);
 
     const offStorage = onSettingsChange(settings => {
+        if (dragState && dragState.moved) return;   // do not pull the grid out from under a drag
         items = loadItems(settings);
         render();
     });

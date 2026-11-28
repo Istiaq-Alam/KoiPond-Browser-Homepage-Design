@@ -32,7 +32,8 @@ the pre-compiled bundle) is inside this folder, so it also works offline.
   for Google, Bing, DuckDuckGo and Yahoo. The choice is remembered between visits.
 - **Shortcuts** — a compact glass dock under the search bar with icon-only links
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
-  `+` tile; they are saved with the other settings.
+  `+` tile, drag tiles to reorder them, and custom links use the site's favicon
+  with a coloured initial as the offline fallback. Saved with the other settings.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. Values are saved in the
   browser's `localStorage` and survive reloads.
