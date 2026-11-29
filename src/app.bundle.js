@@ -3043,6 +3043,85 @@
   ENGINES.forEach((engine) => {
     ENGINE_MAP[engine.id] = engine;
   });
+  var SUGGEST_LIMIT = 8;
+  var SUGGEST_DELAY = 160;
+  var SUGGEST_TIMEOUT = 4e3;
+  function suggestLanguage() {
+    const tag = typeof navigator !== "undefined" && (navigator.language || "") || "en";
+    return tag.split("-")[0] || "en";
+  }
+  var SUGGEST_SOURCES = {
+    google: {
+      url: (query) => "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=" + suggestLanguage() + "&q=" + encodeURIComponent(query),
+      parse: (payload) => payload && Array.isArray(payload[1]) ? payload[1] : []
+    },
+    bing: {
+      url: (query) => "https://search.yahoo.com/sugg/gossip/gossip-us-ura/?output=sd1&nresults=10&command=" + encodeURIComponent(query),
+      parse: (payload) => payload && Array.isArray(payload.r) ? payload.r.map((entry) => entry && entry.k) : []
+    },
+    duckduckgo: {
+      // Fixed callback name: DuckDuckGo ignores any other and answers plain JSON.
+      callbackName: "autocompleteCallback",
+      url: (query) => "https://duckduckgo.com/ac/?type=list&q=" + encodeURIComponent(query),
+      parse: (payload) => Array.isArray(payload) ? payload.map((entry) => entry && entry.phrase || (typeof entry === "string" ? entry : "")) : []
+    },
+    yahoo: {
+      url: (query) => "https://search.yahoo.com/sugg/gossip/gossip-us-ura/?output=sd1&nresults=10&command=" + encodeURIComponent(query),
+      parse: (payload) => payload && Array.isArray(payload.r) ? payload.r.map((entry) => entry && entry.k) : []
+    }
+  };
+  function isExtensionPage() {
+    return typeof location !== "undefined" && /^(chrome|moz|ms-browser|safari-web)-extension:$/.test(location.protocol);
+  }
+  var CAN_FETCH_SUGGESTIONS = isExtensionPage();
+  var jsonpSeq = 0;
+  function openJsonp(url, callbackName, onResult) {
+    if (typeof document === "undefined") return { cancel: () => {
+    } };
+    const name = callbackName || "__koiSuggest" + ++jsonpSeq;
+    const script = document.createElement("script");
+    let finished = false;
+    let timer = 0;
+    function teardown() {
+      window.clearTimeout(timer);
+      script.remove();
+      try {
+        delete window[name];
+      } catch (error) {
+        window[name] = void 0;
+      }
+    }
+    function finish(payload) {
+      if (finished) return;
+      finished = true;
+      teardown();
+      onResult(payload);
+    }
+    window[name] = (payload) => finish(payload);
+    timer = window.setTimeout(() => finish(null), SUGGEST_TIMEOUT);
+    script.onerror = () => finish(null);
+    script.async = true;
+    script.src = url + "&callback=" + encodeURIComponent(name);
+    document.head.appendChild(script);
+    return { cancel: () => {
+      if (!finished) {
+        finished = true;
+        teardown();
+      }
+    } };
+  }
+  async function fetchSuggestions(source, query, signal) {
+    const response = await fetch(source.url(query), {
+      signal,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      headers: { Accept: "application/json, text/javascript;q=0.9, */*;q=0.8" }
+    });
+    if (!response.ok) return [];
+    const body = await response.text();
+    if (!body.trim()) return [];
+    return source.parse(JSON.parse(body));
+  }
   var CSS4 = `
 #koi-search {
     /* Position belongs to #koi-top-stack, which also holds the greeting above it;
@@ -3201,6 +3280,80 @@
 }
 .koi-engine-choice svg { width: 22px; height: 22px; display: block; }
 
+/* Suggestions: the same liquid glass as the bar \u2014 lit crown, clear body, dark
+   water at the base \u2014 so the dropdown reads as the bar's own surface. */
+#koi-search-suggest {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    right: 0;
+    z-index: 3;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    max-height: min(46vh, 372px);
+    padding: 6px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 22px;
+    background:
+        radial-gradient(130% 160% at 10% -40%, rgba(255,255,255,0.34), rgba(255,255,255,0) 58%),
+        linear-gradient(145deg, rgba(235,250,241,0.16), rgba(7,32,33,0.30)),
+        rgba(18,58,55,0.54);
+    box-shadow:
+        0 16px 38px rgba(0,14,15,0.34),
+        inset 0 1px 0 rgba(255,255,255,0.44),
+        inset 0 -1px 0 rgba(0,0,0,0.18);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    animation: koi-suggest-in 0.16s ease-out;
+}
+#koi-search-suggest.open { display: flex; }
+#koi-search-suggest::-webkit-scrollbar { width: 8px; }
+#koi-search-suggest::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(255,255,255,0.20);
+}
+@keyframes koi-suggest-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.koi-suggest-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--koi-ink, #f1efdf);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.koi-suggest-item:hover,
+.koi-suggest-item[aria-selected="true"] {
+    border-color: rgba(216,135,150,0.40);
+    background: linear-gradient(180deg, rgba(216,135,150,0.26), rgba(216,135,150,0.14));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.20);
+}
+.koi-suggest-icon { flex: none; display: flex; opacity: 0.58; }
+.koi-suggest-icon svg { width: 15px; height: 15px; display: block; }
+.koi-suggest-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.22);
+}
+.koi-suggest-match { font-weight: 600; color: #ffffff; }
+
 @media (max-width: 600px) {
     #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; min-width: 44px; padding: 0 5px; }
@@ -3209,6 +3362,8 @@
     #koi-search-submit { width: 38px; height: 38px; }
     #koi-search-submit svg { width: 18px; height: 18px; }
     #koi-search-engine-menu { top: calc(100% + 8px); }
+    #koi-search-suggest { top: calc(100% + 8px); padding: 5px; border-radius: 20px; }
+    .koi-suggest-item { padding: 8px 10px; font-size: 15px; }
 }
 @media (max-width: 380px) {
     #koi-search-input { font-size: 14px; }
@@ -3223,10 +3378,12 @@
     #koi-search-engine-toggle { height: 34px; min-width: 42px; }
     #koi-search-submit { width: 34px; height: 34px; }
     #koi-search-submit svg { width: 17px; height: 17px; }
+    #koi-search-suggest { max-height: 38vh; }
 }
 @media (prefers-reduced-motion: reduce) {
     #koi-search, #koi-search-engine-toggle, .koi-search-caret,
-    #koi-search-submit, .koi-engine-choice { transition: none; }
+    #koi-search-submit, .koi-engine-choice, .koi-suggest-item { transition: none; }
+    #koi-search-suggest { animation: none; }
 }
 `;
   function createSearchBar({ config }) {
@@ -3289,6 +3446,10 @@
     input.spellcheck = false;
     input.setAttribute("aria-label", "Search the web");
     input.setAttribute("enterkeyhint", "search");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", "koi-search-suggest");
+    input.setAttribute("aria-expanded", "false");
     const submit = document.createElement("button");
     submit.id = "koi-search-submit";
     submit.type = "submit";
@@ -3299,6 +3460,204 @@
     form.appendChild(divider);
     form.appendChild(input);
     form.appendChild(submit);
+    const suggest = document.createElement("div");
+    suggest.id = "koi-search-suggest";
+    suggest.setAttribute("role", "listbox");
+    suggest.setAttribute("aria-label", "Search suggestions");
+    form.appendChild(suggest);
+    const suggestState = {
+      items: [],
+      active: -1,
+      timer: 0,
+      token: 0,
+      pending: null,
+      controller: null
+    };
+    function runSearch(value) {
+      const query = String(value === void 0 ? input.value : value).trim();
+      if (!query) {
+        input.focus();
+        return;
+      }
+      closeSuggest();
+      const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
+      window.location.assign(engine.url + encodeURIComponent(query));
+    }
+    function closeSuggest() {
+      window.clearTimeout(suggestState.timer);
+      suggestState.timer = 0;
+      cancelSuggestRequest();
+      suggestState.items = [];
+      suggestState.active = -1;
+      suggest.classList.remove("open");
+      suggest.textContent = "";
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+    }
+    function cancelSuggestRequest() {
+      if (suggestState.pending) {
+        suggestState.pending.cancel();
+        suggestState.pending = null;
+      }
+      if (suggestState.controller) {
+        suggestState.controller.abort();
+        suggestState.controller = null;
+      }
+    }
+    function setActiveSuggestion(index) {
+      const rows = suggest.children;
+      suggestState.active = index;
+      Array.prototype.forEach.call(rows, (row2, position) => {
+        row2.setAttribute("aria-selected", String(position === index));
+      });
+      if (index < 0 || !rows[index]) {
+        input.removeAttribute("aria-activedescendant");
+        return;
+      }
+      const row = rows[index];
+      input.setAttribute("aria-activedescendant", row.id);
+      if (row.offsetTop < suggest.scrollTop) {
+        suggest.scrollTop = row.offsetTop - 6;
+      } else if (row.offsetTop + row.offsetHeight > suggest.scrollTop + suggest.clientHeight) {
+        suggest.scrollTop = row.offsetTop + row.offsetHeight - suggest.clientHeight + 6;
+      }
+    }
+    function renderSuggest(query, items) {
+      suggest.textContent = "";
+      suggestState.items = items;
+      suggestState.active = -1;
+      if (!items.length) {
+        closeSuggest();
+        return;
+      }
+      items.forEach((text, index) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.id = "koi-suggest-" + index;
+        row.className = "koi-suggest-item";
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", "false");
+        row.tabIndex = -1;
+        const glyph = document.createElement("span");
+        glyph.className = "koi-suggest-icon";
+        glyph.innerHTML = SEARCH_ICON;
+        const label = document.createElement("span");
+        label.className = "koi-suggest-label";
+        const at = text.toLowerCase().indexOf(query.toLowerCase());
+        if (at < 0) {
+          label.textContent = text;
+        } else {
+          const match = document.createElement("strong");
+          match.className = "koi-suggest-match";
+          match.textContent = text.slice(at, at + query.length);
+          label.appendChild(document.createTextNode(text.slice(0, at)));
+          label.appendChild(match);
+          label.appendChild(document.createTextNode(text.slice(at + query.length)));
+        }
+        row.appendChild(glyph);
+        row.appendChild(label);
+        row.addEventListener("pointerdown", (event) => event.preventDefault());
+        row.addEventListener("pointerenter", () => setActiveSuggestion(index));
+        row.addEventListener("click", () => {
+          input.value = text;
+          runSearch(text);
+        });
+        suggest.appendChild(row);
+      });
+      suggest.scrollTop = 0;
+      suggest.classList.add("open");
+      input.setAttribute("aria-expanded", "true");
+    }
+    function cleanSuggestions(items) {
+      const seen = {};
+      const cleaned = [];
+      items.forEach((item) => {
+        const text = String(item || "").replace(/\s+/g, " ").trim();
+        const key = text.toLowerCase();
+        if (!text || seen[key]) return;
+        seen[key] = true;
+        cleaned.push(text);
+      });
+      return cleaned.slice(0, SUGGEST_LIMIT);
+    }
+    function loadSuggest(query) {
+      const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
+      const source = SUGGEST_SOURCES[engine.id] || SUGGEST_SOURCES.google;
+      const token = ++suggestState.token;
+      cancelSuggestRequest();
+      function deliver(payload) {
+        if (token !== suggestState.token) return;
+        suggestState.pending = null;
+        suggestState.controller = null;
+        if (input.value.trim() !== query) return;
+        renderSuggest(query, cleanSuggestions(source.parse(payload) || []));
+      }
+      if (CAN_FETCH_SUGGESTIONS) {
+        const controller = new AbortController();
+        suggestState.controller = controller;
+        fetchSuggestions(source, query, controller.signal).then(deliver).catch((error) => {
+          if (error && error.name === "AbortError") return;
+          deliver(null);
+        });
+      } else {
+        suggestState.pending = openJsonp(source.url(query), source.callbackName, deliver);
+      }
+    }
+    function scheduleSuggest() {
+      const query = input.value.trim();
+      window.clearTimeout(suggestState.timer);
+      suggestState.timer = 0;
+      if (!query) {
+        closeSuggest();
+        return;
+      }
+      suggestState.timer = window.setTimeout(() => {
+        suggestState.timer = 0;
+        loadSuggest(query);
+      }, SUGGEST_DELAY);
+    }
+    input.addEventListener("input", scheduleSuggest);
+    input.addEventListener("focus", () => {
+      if (!input.value.trim() || suggestState.items.length) return;
+      scheduleSuggest();
+    });
+    input.addEventListener("keydown", (event) => {
+      const count = suggest.children.length;
+      if (event.key === "ArrowDown") {
+        if (!count) {
+          scheduleSuggest();
+          return;
+        }
+        event.preventDefault();
+        setActiveSuggestion(suggestState.active + 1 >= count ? 0 : suggestState.active + 1);
+      } else if (event.key === "ArrowUp") {
+        if (!count) return;
+        event.preventDefault();
+        setActiveSuggestion(suggestState.active - 1 < 0 ? count - 1 : suggestState.active - 1);
+      } else if (event.key === "Escape") {
+        if (!suggest.classList.contains("open")) return;
+        event.preventDefault();
+        closeSuggest();
+      } else if (event.key === "Tab") {
+        closeSuggest();
+      } else if (event.key === "Enter") {
+        const picked = suggestState.items[suggestState.active];
+        if (!picked) return;
+        event.preventDefault();
+        input.value = picked;
+        runSearch(picked);
+      }
+    });
+    form.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && form.contains(event.relatedTarget)) return;
+      closeSuggest();
+    });
+    function onSuggestOutside(event) {
+      if (!suggest.classList.contains("open")) return;
+      if (form.contains(event.target)) return;
+      closeSuggest();
+    }
+    document.addEventListener("pointerdown", onSuggestOutside);
     (ensureTopStack() || document.body).appendChild(form);
     function setEngine(id, persist) {
       const engine = ENGINE_MAP[id] || ENGINES[0];
@@ -3310,8 +3669,11 @@
         choices[item.id].setAttribute("aria-checked", String(item.id === engine.id));
       });
       if (persist) writeSettings({ searchEngine: engine.id });
+      if (input.value.trim()) scheduleSuggest();
+      else closeSuggest();
     }
     function openMenu() {
+      closeSuggest();
       menu.classList.add("open");
       toggle.setAttribute("aria-expanded", "true");
       const selected = choices[config.searchEngine] || choices[ENGINES[0].id];
@@ -3366,13 +3728,7 @@
     document.addEventListener("keydown", onDocumentKey);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const query = input.value.trim();
-      if (!query) {
-        input.focus();
-        return;
-      }
-      const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
-      window.location.assign(engine.url + encodeURIComponent(query));
+      runSearch(input.value);
     });
     const offStorage = onSettingsChange((settings) => {
       if (settings && typeof settings.searchEngine === "string") {
@@ -3384,7 +3740,9 @@
     setEngine(config.searchEngine, false);
     function dispose() {
       offStorage();
+      closeSuggest();
       document.removeEventListener("pointerdown", onOutsidePointer);
+      document.removeEventListener("pointerdown", onSuggestOutside);
       document.removeEventListener("keydown", onDocumentKey);
       form.remove();
       style.remove();
