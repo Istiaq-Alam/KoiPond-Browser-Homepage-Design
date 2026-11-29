@@ -113,10 +113,39 @@ extensions, so the recent-sites row stays hidden there.
 
 ## Updating
 
-- **Store install:** updates arrive automatically.
-- **Unpacked install:** unzip the new release over the same folder, then open
-  `chrome://extensions` and click **Reload** on the extension's card. A new tab
-  is not enough if the old files are still cached.
+- **Store install:** updates arrive automatically. Chrome checks the store every
+  few hours and swaps in the new version without asking you to do anything.
+- **Unpacked install:** the extension cannot update itself. An unpacked copy has
+  no `update_url`, so the browser never polls for a new version,
+  `chrome.runtime.onUpdateAvailable` never fires for it, and a page is not
+  allowed to replace files on disk — no button inside the extension can install
+  an update. Updating stays two manual steps: get the new build and reload.
+- **Checking for a new build:** the **Options** page (`chrome://extensions` →
+  **Details** → **Extension options**, or the toolbar popup's footer) shows the
+  installed version and has a **Check for updates** button. It reads
+  `version.json` from this repository over one plain HTTPS request — nothing
+  about you is sent — and reports either "You're on the latest version" or
+  "vX.Y.Z is available" with a link to these steps. If the request fails, it
+  says so and the rest of the page keeps working; the check is never automatic.
+- **Applying an unpacked update:**
+
+  1. Re-run the installer so the staged folder holds the new build:
+
+     ```bash
+     python3 install_homepage.py --extension
+     ```
+
+     Re-running it overwrites the same stable folder, which is why the extension
+     ID — and every stored setting — stays the same.
+  2. Open `chrome://extensions` and click **Reload** on the extension's card. A
+     new tab is not enough if the old files are still cached.
+
+- **The version number** is `"version"` in `manifest.json`; the Options page
+  reads it at runtime. Every release bumps it, and
+  `python3 tools/build-extension.py` rewrites `version.json` at the repository
+  root from that same number. Both files are part of a release: bump the
+  manifest, build, then commit the zip's version, `version.json` and the notes
+  together, otherwise the update check compares against the old version.
 - Your name, shortcuts and settings live in the extension's `localStorage` and
   survive updates as long as the extension is not removed.
 
@@ -194,11 +223,19 @@ vertical menu. The choice is remembered.
   fail, so search keeps working offline.
 - **Settings** (name, shortcuts, engine, pond options) are stored locally in the
   extension's `localStorage`.
+- **Update check** (only when you press the button on the Options page): one
+  HTTPS request for `version.json` in this repository, whose contents are just
+  the released version number. Nothing about you or your browsing is sent, and
+  nothing is stored while checking. The host is declared in the manifest's
+  `host_permissions`; the extension never fetches anything on its own.
 - No analytics, accounts, ads or remote code.
 
 The store privacy questionnaire should say that browsing history is read
 locally for the recent-sites feature, that the `favicon` permission only supplies
-the cached site icons, and that nothing is collected or transmitted.
+the cached site icons, and that nothing is collected or transmitted. For
+`host_permissions`, note that the search hosts receive only the partial search
+query and that `raw.githubusercontent.com` is used only to read the released
+version number when the user presses **Check for updates**.
 
 ## Package contents
 
@@ -210,6 +247,7 @@ popup.html
 popup.css
 popup.js
 options.html
+options.js
 src/
 assets/
 icons/
@@ -250,7 +288,10 @@ instructions. Firefox targets use its temporary-add-on flow.
 1. Create a [Chrome Web Store developer account](https://chrome.google.com/webstore/devconsole)
    and pay the one-time registration fee.
 2. Bump `"version"` in `extension/manifest.json`.
-3. Run `python3 tools/build-extension.py`.
+3. Run `python3 tools/build-extension.py`. It also rewrites `version.json` at the
+   repository root, which is what the in-extension update check compares
+   against — commit it with the release or the check keeps advertising the old
+   version.
 4. In the developer console choose **New item** and upload
    `dist/koi-pond-browser-homepage-<version>.zip` (not the unzipped parent
    folder). The manifest must be at the zip root; the build already does this.
@@ -266,6 +307,10 @@ instructions. Firefox targets use its temporary-add-on flow.
    `EXTENSION_STORE_URL` so the installer offers a one-click install.
 8. For updates, upload a new zip with a higher version; Google reviews updates
    before they roll out.
+
+GitHub releases use the same zip plus `RELEASE-NOTES-<version>.md` from the
+repository root as the release body, so the notes, the version and the packaged
+build stay one release.
 
 The same zip can be uploaded to the Edge Add-ons store; Firefox AMO uses the
 unpacked folder with `web-ext sign`.

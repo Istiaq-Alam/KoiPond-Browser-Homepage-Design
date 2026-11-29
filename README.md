@@ -85,6 +85,31 @@ To choose between the extension and the local homepage interactively, remove
 Web Store listing is available, the installer can open that listing too;
 otherwise use the unpacked steps above.
 
+### Update the extension
+
+- **Store install:** updates arrive on their own; Chrome checks the store every
+  few hours and swaps in the new version.
+- **Unpacked install:** the extension cannot update itself — an unpacked copy has
+  no update channel, so nothing inside it can install a newer build. Re-run the
+  installer and reload the card:
+
+  ```bash
+  python3 install_homepage.py --extension
+  ```
+
+  then open `chrome://extensions` and click **Reload** on the extension's card.
+  Re-running the installer overwrites the same staged folder, so the extension
+  keeps its ID and your name, shortcuts and settings survive.
+- **Checking for a new build:** the extension's **Options** page shows the
+  installed version and has a **Check for updates** button. It reads
+  `version.json` from this repository (one request, nothing about you is sent)
+  and says either "You're on the latest version" or which version is available.
+  It never checks on its own.
+
+Each release bumps `"version"` in `extension/manifest.json` and rebuilds
+`version.json`, so the installed version in Options always matches the release
+name. Full detail: [`extension/README.md#updating`](extension/README.md#updating).
+
 ### Uninstall the extension
 
 The installer includes an extension uninstaller that matches the install flow.
@@ -150,7 +175,8 @@ koi, and they scatter when you come too close.
 Everything (scripts, pond art, light texture, baked leaf/petal sprites and the
 pre-compiled bundle) is included, so the page works offline. The only optional
 network requests are favicon lookups for custom shortcuts, the extension's
-recent row, and the search bar's suggestions — the text you are typing is sent
+recent row, the search bar's suggestions, and the Options page's update check
+when you press it — the text you are typing is sent
 to the selected engine's own autocomplete endpoint, and the bar searches exactly
 what you typed if that request fails.
 

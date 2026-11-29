@@ -17,6 +17,15 @@
  * panel keeps the same field, and "Reset to defaults" clears the flag with the
  * rest of the settings, which is a deliberate way to see this screen again.
  *
+ * ── Only a deliberate dismissal counts ──
+ * The overlay is in the DOM (invisible) while the pond paints, so it used to eat
+ * the first click of the session — the one that focuses a fresh new tab — and
+ * treat it as "skip", retiring onboarding before the card was ever visible. It
+ * now stays click-through until it has faded in, and a click on the backdrop is
+ * ignored for a short grace period and only counts if it is a still press that
+ * starts and ends on the backdrop. Escape and "Just the pond" stay immediate:
+ * those are things someone does on purpose.
+ *
  * ── The look ──
  * Not the flat panel's glass: the *search bar's*. Same border, same layered
  * gradients, same inset highlight and saturate, so the modal reads as one more
@@ -34,10 +43,15 @@
  */
 import { readSettings, writeSettings } from '../storage/settings-store.js';
 
-const ONBOARDED_KEY = 'onboarded';
+/* Bumped from 'onboarded': the old key could be written by an accidental click on
+ * an invisible overlay, which left people who never saw this card with no way to
+ * get it back short of resetting every setting. A new key gives those installs
+ * one clean welcome and then never asks again. */
+const ONBOARDED_KEY = 'onboarded-v2';
 const MAX_NAME = 24;
 const CARD_HOLD_MS = 260;    // card fade before the scrim starts retracting
 const REVEAL_MS = 1000;      // must outlast the clip-path + ring animations
+const BACKDROP_GRACE_MS = 600;   // ignore backdrop clicks this soon after it appears
 
 const CSS = `
 #koi-welcome {
@@ -54,12 +68,17 @@ const CSS = `
     backdrop-filter: blur(9px) saturate(115%);
     opacity: 0;
     transition: opacity 0.3s ease;
+    /* Click-through until it is actually visible: the first click of a session
+     * belongs to the page that was just opened, not to an unseen dialog. */
+    pointer-events: none;
 }
-#koi-welcome.in { opacity: 1; }
+#koi-welcome.in { opacity: 1; pointer-events: auto; }
 #koi-welcome.revealing {
     opacity: 1;
+    pointer-events: none;
     animation: koi-welcome-retract 0.95s cubic-bezier(0.33, 0.66, 0.24, 1) forwards;
 }
+#koi-welcome.leaving { pointer-events: none; }
 /* The ring runs just ahead of the edge, like a ripple leaving a drop. */
 #koi-welcome.revealing::after {
     content: '';
@@ -445,10 +464,25 @@ export function createFirstRun({ config }) {
     // pond", so whatever happens to be typed must not slip into the greeting.
     skip.addEventListener('click', () => finish(''));
 
-    // Backdrop click closes it (the scrim is the overlay itself, never the card).
+    /* Backdrop click closes it (the scrim is the overlay itself, never the card),
+     * but only when the click means it: not during the grace window, and not if
+     * the press dragged (that is a text selection or a stray gesture). */
+    let openedAt = 0;
+    let press = null;
     scrim.addEventListener('pointerdown', event => {
-        if (event.target === scrim) finish('');
+        if (event.target !== scrim) { press = null; return; }
+        press = performance.now() - openedAt < BACKDROP_GRACE_MS
+            ? null
+            : { x: event.clientX, y: event.clientY };
     });
+    scrim.addEventListener('pointerup', event => {
+        const start = press;
+        press = null;
+        if (!start || event.target !== scrim) return;
+        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
+        finish('');
+    });
+    scrim.addEventListener('pointercancel', () => { press = null; });
 
     // Keep Tab inside the dialog while it is open, and let Escape skip.
     scrim.addEventListener('keydown', event => {
@@ -468,6 +502,7 @@ export function createFirstRun({ config }) {
     // the first visit opens on deep water with a plain frosted box on top.
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
         scrim.classList.add('in');
+        openedAt = performance.now();
         window.setTimeout(() => {
             try { input.focus({ preventScroll: true }); } catch (e) { /* not focusable yet */ }
         }, reduceMotion ? 40 : 240);

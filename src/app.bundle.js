@@ -4840,10 +4840,11 @@
   }
 
   // src/ui/first-run.js
-  var ONBOARDED_KEY = "onboarded";
+  var ONBOARDED_KEY = "onboarded-v2";
   var MAX_NAME2 = 24;
   var CARD_HOLD_MS = 260;
   var REVEAL_MS = 1e3;
+  var BACKDROP_GRACE_MS = 600;
   var CSS6 = `
 #koi-welcome {
     position: fixed;
@@ -4859,12 +4860,17 @@
     backdrop-filter: blur(9px) saturate(115%);
     opacity: 0;
     transition: opacity 0.3s ease;
+    /* Click-through until it is actually visible: the first click of a session
+     * belongs to the page that was just opened, not to an unseen dialog. */
+    pointer-events: none;
 }
-#koi-welcome.in { opacity: 1; }
+#koi-welcome.in { opacity: 1; pointer-events: auto; }
 #koi-welcome.revealing {
     opacity: 1;
+    pointer-events: none;
     animation: koi-welcome-retract 0.95s cubic-bezier(0.33, 0.66, 0.24, 1) forwards;
 }
+#koi-welcome.leaving { pointer-events: none; }
 /* The ring runs just ahead of the edge, like a ripple leaving a drop. */
 #koi-welcome.revealing::after {
     content: '';
@@ -5214,8 +5220,24 @@
       finish(name);
     });
     skip.addEventListener("click", () => finish(""));
+    let openedAt = 0;
+    let press = null;
     scrim.addEventListener("pointerdown", (event) => {
-      if (event.target === scrim) finish("");
+      if (event.target !== scrim) {
+        press = null;
+        return;
+      }
+      press = performance.now() - openedAt < BACKDROP_GRACE_MS ? null : { x: event.clientX, y: event.clientY };
+    });
+    scrim.addEventListener("pointerup", (event) => {
+      const start = press;
+      press = null;
+      if (!start || event.target !== scrim) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
+      finish("");
+    });
+    scrim.addEventListener("pointercancel", () => {
+      press = null;
     });
     scrim.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
@@ -5237,6 +5259,7 @@
     });
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       scrim.classList.add("in");
+      openedAt = performance.now();
       window.setTimeout(() => {
         try {
           input.focus({ preventScroll: true });

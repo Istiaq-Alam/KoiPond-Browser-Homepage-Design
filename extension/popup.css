@@ -212,6 +212,34 @@ body.options .koi-popup-head p { font-size: 12px; }
 .koi-options-primary,
 .koi-options-secondary { margin-right: 8px; }
 
+/* Options page: installed version and the update check. */
+.koi-options-body .koi-update-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0 0 8px;
+    max-width: none;
+}
+.koi-update-row strong {
+    color: var(--koi-ink);
+    font-weight: 600;
+}
+.koi-update-row .koi-options-secondary { margin-right: 0; }
+.koi-options-body .koi-update-status {
+    margin: 0;
+    max-width: 52ch;
+    /* Reserved height keeps the card from resizing between messages. */
+    min-height: 3.1em;
+    font-size: 12px;
+    line-height: 1.5;
+}
+.koi-update-status a {
+    color: var(--koi-accent);
+    text-underline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .koi-popup-foot a,
     .koi-options-primary,

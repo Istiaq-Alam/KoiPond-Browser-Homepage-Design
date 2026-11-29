@@ -33,8 +33,19 @@
             <a class="koi-options-secondary" href="index.html" target="_blank" rel="noopener">
                 Open a new tab
             </a>
+
+            <h2>Updates</h2>
+            <p class="koi-update-row">
+                <span>Installed version <strong id="koi-version">unknown</strong></span>
+                <button id="koi-check-update" class="koi-options-secondary" type="button">Check for updates</button>
+            </p>
+            <p class="koi-update-status" id="koi-update-status" role="status" aria-live="polite">
+                A store install updates itself. An unpacked copy does not, so this
+                compares it with the released version and tells you when there is a newer build.
+            </p>
         </div>
     </main>
     <script src="popup.js"></script>
+    <script src="options.js"></script>
 </body>
 </html>

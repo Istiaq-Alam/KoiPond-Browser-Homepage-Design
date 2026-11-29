@@ -38,9 +38,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "extension"
 DEFAULT_OUTPUT = ROOT / "dist"
 PACKAGE_NAME = "koi-pond-browser-homepage"
+# The Options page's update check reads this file from the repository, so it is
+# generated from the manifest instead of being edited by hand.
+VERSION_FILE = ROOT / "version.json"
 
 EXTENSION_FILES = ("manifest.json", "README.md", "popup.html", "popup.css",
-                   "options.html")
+                   "options.html", "options.js")
 SITE_FILES = ("style.css", "theme.js", "koishape.js", "watergl.js", "CREDITS")
 ASSET_IGNORE = ("og-image.jpg", "fonts", "preview.gif")
 PAGE_TITLE = "KoiPond-Browser-Homepage"
@@ -299,7 +302,7 @@ def validate(package, manifest):
     required = {"manifest.json", "index.html", newtab, "shared.js",
                 "style.css", "theme.js", "koishape.js", "watergl.js",
                 "src/app.bundle.js", "popup.html", "popup.css", "popup.js",
-                "options.html", "assets/pond-background-v7.webp"}
+                "options.html", "options.js", "assets/pond-background-v7.webp"}
     page = (package / "index.html").read_text(encoding="utf-8")
     if PAGE_TITLE not in page:
         fail("The generated new-tab page is missing its title.")
@@ -309,6 +312,24 @@ def validate(package, manifest):
     if missing:
         fail("The staged extension is incomplete; missing: %s" % ", ".join(missing))
     check_inline_scripts(package)
+
+
+def write_version_file(manifest):
+    """Publish the released version for the Options page's update check.
+
+    An unpacked extension cannot update itself, so options.js compares its own
+    manifest version with this file at the repository's raw URL. Generating it
+    here means a release cannot ship a check that advertises the previous
+    version.
+    """
+    version = str(manifest.get("version"))
+    text = json.dumps({"version": version}, indent=2) + "\n"
+    current = None
+    if VERSION_FILE.is_file():
+        current = VERSION_FILE.read_text(encoding="utf-8")
+    if current != text:
+        VERSION_FILE.write_text(text, encoding="utf-8")
+    ok("version.json -> %s" % version)
 
 
 def write_zip(package, zip_path):
@@ -344,6 +365,10 @@ def main(argv=None):
 
     say("")
     bundle_if_needed(args.no_bundle)
+
+    say("")
+    print("==> Recording the released version")
+    write_version_file(manifest)
 
     say("")
     print("==> Staging the extension")
