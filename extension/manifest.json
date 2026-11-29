@@ -24,6 +24,11 @@
     "history",
     "favicon"
   ],
+  "host_permissions": [
+    "https://suggestqueries.google.com/*",
+    "https://duckduckgo.com/*",
+    "https://search.yahoo.com/*"
+  ],
   "offline_enabled": true,
   "browser_specific_settings": {
     "gecko": {

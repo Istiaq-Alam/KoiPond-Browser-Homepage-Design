@@ -6,7 +6,8 @@ browsed sites sit in a liquid-glass dock over the pond.
 
 The package built from this folder is the installable extension (Manifest V3).
 It works offline; the only network requests are favicons for custom shortcuts
-and recent sites.
+and recent sites, plus the search-suggestion request described under
+[Privacy](#privacy).
 
 ## Install from a release package
 
@@ -105,6 +106,10 @@ extensions, so the recent-sites row stays hidden there.
   empty, the row is hidden.
 - The search engine picker (Google, Bing, DuckDuckGo, Yahoo) opens as a vertical
   menu beside the search bar.
+- Typing in the search bar shows that engine's own suggestions in a liquid-glass
+  dropdown under the bar. Arrow keys move, Enter searches the selected row, and
+  Escape closes the list. Clicking a row searches it directly. The list needs a
+  network connection; without one the bar simply searches what you typed.
 
 ## Updating
 
@@ -181,8 +186,12 @@ vertical menu. The choice is remembered.
 - **Recent-site favicons** use Chromium's cached favicon API with the `favicon`
   permission, then the site's own `/favicon.ico`; no history URL is sent to a
   third-party favicon service.
-- **Custom shortcut favicons** use Google's favicon service; only the hostname
-  is sent.
+- **Search suggestions** send the text being typed to the autocomplete endpoint
+  of the selected engine (Google, DuckDuckGo, or Yahoo — Yahoo also supplies
+  Bing's suggestions, since Bing's own endpoint no longer answers). Only the
+  partial query is sent, nothing else, and no suggestion is stored. The requests
+  are declared in the manifest's `host_permissions` and are dropped if they
+  fail, so search keeps working offline.
 - **Settings** (name, shortcuts, engine, pond options) are stored locally in the
   extension's `localStorage`.
 - No analytics, accounts, ads or remote code.
