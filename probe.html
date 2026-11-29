@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Koi Pond Browser Homepage — an interactive koi pond new tab</title>
+    <meta name="description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <link rel="canonical" href="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/">
+    <meta name="theme-color" content="#0a1f20">
+    <meta name="color-scheme" content="dark">
+
+    <!-- Open Graph: what the link looks like when it is shared. -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Koi Pond Browser Homepage">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:title" content="Koi Pond Browser Homepage — an interactive koi pond new tab">
+    <meta property="og:description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <meta property="og:url" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/">
+    <meta property="og:image" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Koi drifting through a sunlit pond, with the pond clock reading 14:00 and a search bar floating above the water">
+
+    <!-- X/Twitter card. Same preview, sized for summary_large_image. -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Koi Pond Browser Homepage — an interactive koi pond new tab">
+    <meta name="twitter:description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <meta name="twitter:image" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg">
+    <meta name="twitter:image:alt" content="Koi drifting through a sunlit pond, with the pond clock reading 14:00 and a search bar floating above the water">
+
+    <!-- Icons: .ico first (browsers and Google), then PNG, then the SVG that
+         scales and can answer prefers-color-scheme. -->
+    <link rel="icon" href="assets/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+    <link rel="manifest" href="site.webmanifest">
+
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": "Koi Pond Browser Homepage",
+        "headline": "Koi Pond Browser Homepage — an interactive koi pond new tab",
+        "description": "A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.",
+        "url": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/",
+        "image": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg",
+        "inLanguage": "en",
+        "isPartOf": {
+            "@type": "WebSite",
+            "name": "Koi Pond Browser Homepage",
+            "url": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/"
+        }
+    }
+    </script>
+
+    <!-- First-frame background, inlined: an external style.css costs one request, and
+     during those milliseconds WE/CEF shows its default white. Inlined, the page is
+     deep water as soon as the HTML is parsed, which shortens the white flash as much
+     as possible. The value must match the body background in style.css. -->
+<style>html,body{background:#0a1f20}
+/* The page is drawn on a canvas, so the document heading is for search engines and
+   screen readers only: invisible, but read first, before the pond. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}</style>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1 class="sr-only">Koi Pond Browser Homepage — an interactive koi pond for your new tab</h1>
+    <div id="vignette"></div>
+    <canvas id="wallpaper-canvas"></canvas>
+    <!-- Shape source of truth: the editor (editor.html) and the wallpaper share this
+         one file, so it must load before script.js -->
+    <script src="theme.js"></script>
+    <script src="koishape.js"></script>
+    <!-- WebGL generators for caustics / ripples (values = the baseline the user
+         approved, see the header of watergl.js). They only generate "the image to
+         composite"; compositing is still done by script.js's ctx — so the pond, fish,
+         food, clock and surface disturbance all stay untouched. -->
+    <script>window.__errs=[];window.addEventListener("error",e=>window.__errs.push(String(e.message)));</script>
+    <script src="watergl.js"></script>
+    <script>globalThis.KoiShared = { THEME, KOI_SHAPE, WaterGL };</script>
+    <!-- src/app.js uses ES import/export; under file:// (Wallpaper Engine, opening
+         index.html directly, most apps that only load the HTML) Chromium blocks such
+         modules for CORS reasons and the page stays blank. app.bundle.js is the same
+         code compiled with esbuild into a plain script (IIFE) that works on any host.
+         Regenerate it after editing anything in src/: node tools/bundle.js -->
+    <script src="src/app.bundle.js"></script>
+
+<script>
+setTimeout(function () {
+  var out = {}; var app = window.__pondDebug;
+  var c = document.getElementById('wallpaper-canvas'); var ctx = c.getContext('2d');
+  out.errs = window.__errs; out.hasApp = !!app; out.canvas0 = c.width + 'x' + c.height;
+  try {
+    var d = ctx.getImageData(0, 0, c.width, c.height).data, bright = 0, n = 0;
+    for (var i = 0; i < d.length; i += 4 * 991) { n++; if (d[i] + d[i+1] + d[i+2] > 30) bright++; }
+    out.brightPct = Math.round(100 * bright / n);
+  } catch (e) { out.paintErr = String(e); }
+  out.fish = app ? app.kois.length : -1; out.tier = app ? app.profile.tier : '';
+  out.floorApplied = app ? app.config.qualityFloor : '';
+  window.__koiSettingsPanel.open();
+  var input = null;
+  document.querySelectorAll('#koi-settings-panel .row').forEach(function (row) {
+    var t = row.querySelector('.title');
+    if (t && t.textContent.indexOf('Quality Floor') === 0) input = row.querySelector('input');
+  });
+  out.hasField = !!input;
+  if (input) { input.value = '0.6'; input.dispatchEvent(new Event('input', { bubbles: true })); }
+  out.floorAfter = app ? app.config.qualityFloor : '';
+  setTimeout(function () {
+    out.canvas1 = c.width + 'x' + c.height;
+    document.title = JSON.stringify(out);
+  }, 3200);
+}, 1200);
+</script>
+</body>
+</html>
