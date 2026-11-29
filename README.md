@@ -182,8 +182,10 @@ what you typed if that request fails.
 - **Runs on the device it is on** — on first paint the page reads what it can
   about the machine (memory, cores, pixel density, pointer, data saver) and
   picks a render resolution and frame cap to match, then keeps measuring frame
-  pace and adjusts resolution up or down while you use it. The pond itself
-  never changes — same fish, same weather, same effects.
+  pace and adjusts resolution up or down while you use it. **Quality Floor** in
+  settings sets how far that adjustment may go: `0` follows the device profile,
+  and dragging it up to `1` keeps the pond sharp at the cost of speed. The pond
+  itself never changes — same fish, same weather, same effects.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. The extension toolbar
   icon opens the same customizer, and the Options page links to it. Values are
