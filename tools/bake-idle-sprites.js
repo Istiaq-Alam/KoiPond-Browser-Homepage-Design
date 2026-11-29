@@ -5,7 +5,7 @@
  *
  * Why this is baked offline instead of in the browser (as
  * src/render/idle-sprites.js used to do): under file:// (Wallpaper Engine,
- * opening index.html directly, Lively, or any host that serves the HTML without a
+ * opening pond.html directly, Lively, or any host that serves the HTML without a
  * server) Chromium marks the canvas as "tainted" as soon as an image loaded from
  * file:// is drawn and then read with getImageData — it throws SecurityError, and
  * src/features/idle-drift.js interpreted that as "assets missing" and stopped

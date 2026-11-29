@@ -6,7 +6,7 @@
  * the bounding box and normalise alpha (see tools/bake-idle-sprites.js, which now
  * does exactly that work once, offline). Why the change:
  *
- *   Under file:// (Wallpaper Engine, double-clicking index.html, Lively, or any
+ *   Under file:// (Wallpaper Engine, double-clicking pond.html, Lively, or any
  *   host that serves the HTML without a server) Chromium marks the canvas as
  *   "tainted" as soon as an image loaded from file:// is drawn and then read with
  *   getImageData — it throws SecurityError. Under a normal http server this never

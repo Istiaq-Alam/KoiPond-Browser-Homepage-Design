@@ -2,7 +2,7 @@
     "name": "Koi Pond Browser Homepage",
     "short_name": "Koi Pond",
     "description": "A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day.",
-    "start_url": "./",
+    "start_url": "pond.html",
     "scope": "./",
     "display": "standalone",
     "orientation": "any",

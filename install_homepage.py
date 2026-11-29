@@ -955,16 +955,19 @@ def remove_legacy_policy():
 # ---------------------------------------------------------------------------
 # Copying the site
 # ---------------------------------------------------------------------------
+POND_PAGE = "pond.html"
+
+
 def install_items():
-    return ["index.html", "style.css", "theme.js", "koishape.js", "watergl.js",
+    return [POND_PAGE, "style.css", "theme.js", "koishape.js", "watergl.js",
             "project.json", "site.webmanifest", "assets", "src"]
 
 
 def install_files():
     step("Installing the pond")
     install_dir = STATE["install_dir"]
-    if not (SCRIPT_DIR / "index.html").is_file():
-        die("index.html missing - run this from the project folder.")
+    if not (SCRIPT_DIR / POND_PAGE).is_file():
+        die("pond.html missing - run this from the project folder.")
     if not (SCRIPT_DIR / "src" / "app.bundle.js").is_file():
         die("src/app.bundle.js missing - rebuild the bundle first.")
 
@@ -993,11 +996,14 @@ def install_files():
         source = SCRIPT_DIR / item
         if not source.exists():
             continue
+        # The local server (and the homepage URL) serves the pond at the root,
+        # so the site page is installed under its original index.html name.
+        dest = install_dir / ("index.html" if item == POND_PAGE else item)
         try:
             if source.is_dir():
-                shutil.copytree(source, install_dir / item, dirs_exist_ok=True)
+                shutil.copytree(source, dest, dirs_exist_ok=True)
             else:
-                shutil.copy2(source, install_dir / item)
+                shutil.copy2(source, dest)
         except OSError as exc:
             die("Failed to copy %s (%s)" % (item, exc))
 
@@ -2667,7 +2673,7 @@ def install_extension():
 
 def source_ready():
     """True when this script sits next to the files an install needs."""
-    required = ("index.html", "style.css", "theme.js", "koishape.js",
+    required = (POND_PAGE, "style.css", "theme.js", "koishape.js",
                 "watergl.js", "src/app.bundle.js", "src/popup.bundle.js",
                 "extension/manifest.json")
     return (all((SCRIPT_DIR / name).is_file() for name in required)
@@ -2719,7 +2725,7 @@ def bootstrap_remote_source():
                         and (path / "install_homepage.py").is_file()), None)
         if project is None:
             die("The downloaded archive did not contain the installer.")
-        missing = [name for name in ("index.html", "src/app.bundle.js",
+        missing = [name for name in (POND_PAGE, "src/app.bundle.js",
                                      "src/popup.bundle.js",
                                      "extension/manifest.json", "assets")
                    if not (project / name).exists()]

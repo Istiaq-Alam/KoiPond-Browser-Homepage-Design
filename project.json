@@ -1,7 +1,7 @@
 {
 	"contentrating" : "Everyone",
 	"description" : "摸鱼 (mō yú) literally means \"touching fish\" — which is exactly what this is:\r\na pond you can reach out and touch.\r\n\r\nA quiet koi pond for your desktop, with real daylight and small things that happen on their own.\r\n\r\nAn interactive koi pond (锦鲤池) that keeps moving while you do something else. Light, colour and falling petals follow your real time of day: bright at noon, warm at dusk, cool and dim at night. Move your cursor to ripple the water, click to feed the koi, and they scatter when you come too close.\r\n\r\n[h2]What makes it different[/h2]\r\n[list]\r\n[*] [b]Real daylight:[/b] the light direction, colour and brightness follow your actual clock, so the pond matches the time on your desktop.\r\n[*] [b]A pond that keeps happening:[/b] every minute or so a leaf or a petal drifts down by itself — it lands, ripples, startles the fish, and they gather to look at it.\r\n[*] [b]Weather:[/b] clear or rain, with a slow transition and rain rings on the water.\r\n[*] [b]Interactive:[/b] cursor ripples, shy fish, click to feed.\r\n[/list]\r\n\r\n[h2]Settings[/h2]\r\n[list]\r\n[*] Light follows real time (+ night dimming)\r\n[*] Falling leaves & petals\r\n[*] Caustics, feeding, shy fish\r\n[*] Fish count / size / speed / colour theme, water hue, ripple strength\r\n[*] Weather: clear / rain\r\n[/list]\r\n\r\n[hr][/hr]\r\n[i]静下来,看看水。/ Sit back and watch the water.[/i]",
-	"file" : "index.html",
+	"file" : "pond.html",
 	"general" : 
 	{
 		"localization" : 

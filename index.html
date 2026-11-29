@@ -3,87 +3,654 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Koi Pond Browser Homepage — an interactive koi pond new tab</title>
-    <meta name="description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <title>Koi Pond Browser Homepage — install the new tab extension</title>
+    <meta name="description" content="A quiet, interactive koi pond for your browser's new tab. Real daylight, drifting petals, shy koi. Install the extension in one line on macOS, Linux or Windows.">
     <link rel="canonical" href="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/">
     <meta name="theme-color" content="#0a1f20">
     <meta name="color-scheme" content="dark">
 
-    <!-- Open Graph: what the link looks like when it is shared. -->
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Koi Pond Browser Homepage">
     <meta property="og:locale" content="en_US">
     <meta property="og:title" content="Koi Pond Browser Homepage — an interactive koi pond new tab">
-    <meta property="og:description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <meta property="og:description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Install the extension in one line.">
     <meta property="og:url" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/">
     <meta property="og:image" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Koi drifting through a sunlit pond, with the pond clock reading 14:00 and a search bar floating above the water">
-
-    <!-- X/Twitter card. Same preview, sized for summary_large_image. -->
+    <meta property="og:image:alt" content="Koi drifting through a sunlit pond, with the pond clock and a search bar floating above the water">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Koi Pond Browser Homepage — an interactive koi pond new tab">
-    <meta name="twitter:description" content="A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.">
+    <meta name="twitter:description" content="A quiet koi pond for your new tab. Real daylight, drifting petals, shy koi. Install in one line.">
     <meta name="twitter:image" content="https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg">
-    <meta name="twitter:image:alt" content="Koi drifting through a sunlit pond, with the pond clock reading 14:00 and a search bar floating above the water">
 
-    <!-- Icons: .ico first (browsers and Google), then PNG, then the SVG that
-         scales and can answer prefers-color-scheme. -->
     <link rel="icon" href="assets/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
-    <link rel="manifest" href="site.webmanifest">
 
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "WebPage",
-        "name": "Koi Pond Browser Homepage",
-        "headline": "Koi Pond Browser Homepage — an interactive koi pond new tab",
-        "description": "A quiet koi pond for your new tab. The koi drift, petals fall and the light follows your real time of day. Feed the fish, ripple the water, search the web.",
-        "url": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/",
-        "image": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/assets/og-image.jpg",
-        "inLanguage": "en",
-        "isPartOf": {
-            "@type": "WebSite",
-            "name": "Koi Pond Browser Homepage",
-            "url": "https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/"
+    <style>
+        :root {
+            --bg: #0a1f20;
+            --deep: #071617;
+            --ink: #eef3ec;
+            --muted: rgba(226, 238, 231, 0.62);
+            --faint: rgba(226, 238, 231, 0.42);
+            --line: rgba(174, 214, 205, 0.16);
+            --line-strong: rgba(174, 214, 205, 0.28);
+            --glass: rgba(17, 45, 44, 0.62);
+            --glass-hi: rgba(26, 62, 59, 0.72);
+            --accent: #f4c4cd;
+            --accent-ink: #2a1418;
+            --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+            --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
         }
-    }
-    </script>
 
-    <!-- First-frame background, inlined: an external style.css costs one request, and
-     during those milliseconds WE/CEF shows its default white. Inlined, the page is
-     deep water as soon as the HTML is parsed, which shortens the white flash as much
-     as possible. The value must match the body background in style.css. -->
-<style>html,body{background:#0a1f20}
-/* The page is drawn on a canvas, so the document heading is for search engines and
-   screen readers only: invisible, but read first, before the pond. */
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}</style>
-<link rel="stylesheet" href="style.css">
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html { background: var(--bg); scroll-behavior: smooth; }
+
+        body {
+            min-height: 100vh;
+            color: var(--ink);
+            font-family: var(--sans);
+            line-height: 1.6;
+            background:
+                radial-gradient(1100px 620px at 18% -8%, rgba(96, 178, 158, 0.20), transparent 62%),
+                radial-gradient(900px 560px at 88% 4%, rgba(214, 160, 132, 0.12), transparent 60%),
+                linear-gradient(180deg, #0b2322 0%, var(--bg) 46%, var(--deep) 100%);
+            background-attachment: fixed;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        a { color: inherit; }
+
+        .shell {
+            width: min(1080px, 100% - 40px);
+            margin: 0 auto;
+            padding: 0 0 64px;
+        }
+
+        /* ---- top bar ---- */
+        .top {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 22px 0 8px;
+        }
+        .top img {
+            width: 30px;
+            height: 30px;
+            border-radius: 9px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+        .top .name {
+            font-family: var(--serif);
+            font-size: 17px;
+            letter-spacing: 0.01em;
+        }
+        .top nav {
+            margin-left: auto;
+            display: flex;
+            gap: 18px;
+            font-size: 13.5px;
+        }
+        .top nav a {
+            color: var(--muted);
+            text-decoration: none;
+            padding-bottom: 2px;
+            border-bottom: 1px solid transparent;
+            transition: color 0.18s ease, border-color 0.18s ease;
+        }
+        .top nav a:hover,
+        .top nav a:focus-visible {
+            color: var(--ink);
+            border-color: var(--line-strong);
+        }
+
+        /* ---- hero ---- */
+        .hero {
+            padding: 54px 0 30px;
+            max-width: 720px;
+        }
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            padding: 6px 12px 6px 10px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: rgba(10, 34, 33, 0.6);
+            color: var(--accent);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+        }
+        .eyebrow::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 12px rgba(244, 196, 205, 0.85);
+        }
+        h1 {
+            margin: 20px 0 0;
+            font-family: var(--serif);
+            font-weight: 500;
+            font-size: clamp(34px, 5.4vw, 56px);
+            line-height: 1.08;
+            letter-spacing: -0.015em;
+        }
+        h1 em {
+            font-style: italic;
+            color: #f7dfd8;
+        }
+        .lede {
+            margin-top: 18px;
+            font-size: clamp(15.5px, 1.7vw, 17.5px);
+            color: var(--muted);
+            max-width: 58ch;
+        }
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 14px;
+            margin-top: 28px;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            padding: 13px 22px;
+            border-radius: 999px;
+            border: 1px solid transparent;
+            font: inherit;
+            font-size: 14.5px;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            transition: transform 0.16s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+        }
+        .btn:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 3px;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: var(--accent-ink);
+            box-shadow: 0 10px 26px rgba(244, 196, 205, 0.20);
+        }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 14px 30px rgba(244, 196, 205, 0.28); }
+        .btn-ghost {
+            background: rgba(255, 255, 255, 0.03);
+            border-color: var(--line-strong);
+            color: var(--ink);
+        }
+        .btn-ghost:hover { background: rgba(255, 255, 255, 0.07); }
+        .btn-small { padding: 8px 14px; font-size: 12.5px; }
+
+        .fit {
+            margin-top: 16px;
+            font-size: 12.5px;
+            color: var(--faint);
+        }
+
+        /* ---- preview card ---- */
+        .preview {
+            position: relative;
+            margin: 8px 0 0;
+            border-radius: 22px;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            box-shadow: 0 34px 80px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            background: #0d2a29;
+        }
+        .preview img {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+        /* scrim so the overlay button stays legible on any crop of the art */
+        .preview::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(180deg, rgba(6, 20, 20, 0) 42%, rgba(6, 20, 20, 0.55) 78%, rgba(6, 20, 20, 0.86) 100%);
+        }
+        .preview-tag {
+            position: absolute;
+            z-index: 2;
+            top: 16px;
+            left: 16px;
+            padding: 6px 11px;
+            border-radius: 999px;
+            background: rgba(7, 24, 24, 0.62);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            font-size: 11px;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: rgba(238, 243, 236, 0.78);
+        }
+        .preview-cta {
+            position: absolute;
+            z-index: 2;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 10px 14px;
+            width: max-content;
+            max-width: calc(100% - 32px);
+            text-align: center;
+        }
+        .preview-cta .hint {
+            font-size: 12.5px;
+            color: rgba(238, 243, 236, 0.72);
+        }
+        .preview-note {
+            margin-top: 12px;
+            font-size: 12.5px;
+            color: var(--faint);
+        }
+
+        /* ---- sections ---- */
+        section { margin-top: 64px; }
+        h2 {
+            font-family: var(--serif);
+            font-weight: 500;
+            font-size: clamp(23px, 2.6vw, 30px);
+            letter-spacing: -0.01em;
+        }
+        .sub {
+            margin-top: 8px;
+            color: var(--muted);
+            font-size: 14.5px;
+            max-width: 62ch;
+        }
+
+        /* ---- install ---- */
+        .tabs {
+            display: flex;
+            gap: 6px;
+            margin: 22px 0 0;
+            padding: 5px;
+            width: max-content;
+            max-width: 100%;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            background: rgba(8, 30, 29, 0.55);
+        }
+        .tab {
+            font: inherit;
+            font-size: 13px;
+            color: var(--muted);
+            background: transparent;
+            border: 0;
+            border-radius: 999px;
+            padding: 8px 16px;
+            cursor: pointer;
+            transition: background 0.16s ease, color 0.16s ease;
+        }
+        .tab[aria-selected="true"] {
+            background: rgba(30, 74, 70, 0.9);
+            color: var(--ink);
+        }
+        .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        .panel {
+            margin-top: 14px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: var(--glass);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            overflow: hidden;
+        }
+        .panel[hidden] { display: none; }
+        .panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 11px 14px;
+            border-bottom: 1px solid var(--line);
+            background: rgba(9, 32, 31, 0.6);
+        }
+        .panel-head span { font-size: 12px; letter-spacing: 0.06em; color: var(--faint); text-transform: uppercase; }
+        pre {
+            margin: 0;
+            padding: 16px 16px 18px;
+            overflow-x: auto;
+            font-family: var(--mono);
+            font-size: 12.8px;
+            line-height: 1.7;
+            color: #d8e8e0;
+            tab-size: 4;
+        }
+        pre .prompt { color: rgba(244, 196, 205, 0.7); user-select: none; }
+
+        .steps {
+            margin: 18px 0 0;
+            padding: 0;
+            list-style: none;
+            display: grid;
+            gap: 10px;
+            counter-reset: step;
+        }
+        .steps li {
+            counter-increment: step;
+            position: relative;
+            padding-left: 34px;
+            font-size: 14px;
+            color: var(--muted);
+        }
+        .steps li::before {
+            content: counter(step);
+            position: absolute;
+            left: 0;
+            top: 1px;
+            width: 22px;
+            height: 22px;
+            display: grid;
+            place-items: center;
+            border-radius: 50%;
+            border: 1px solid var(--line-strong);
+            font-size: 11.5px;
+            color: var(--accent);
+            background: rgba(12, 38, 37, 0.7);
+        }
+        .steps strong { color: var(--ink); font-weight: 600; }
+        .steps code, .sub code, .preview-note code {
+            font-family: var(--mono);
+            font-size: 12.4px;
+            padding: 1px 5px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--line);
+            white-space: nowrap;
+        }
+
+        /* ---- features ---- */
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 14px;
+            margin-top: 22px;
+        }
+        .card {
+            padding: 20px 18px 22px;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: linear-gradient(180deg, var(--glass-hi), var(--glass));
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+        .card h3 {
+            font-size: 14.5px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+        }
+        .card p {
+            margin-top: 7px;
+            font-size: 13.5px;
+            color: var(--muted);
+        }
+
+        /* ---- footer ---- */
+        footer {
+            margin-top: 70px;
+            padding-top: 22px;
+            border-top: 1px solid var(--line);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 20px;
+            font-size: 12.5px;
+            color: var(--faint);
+        }
+        footer a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
+        footer a:hover { color: var(--ink); border-color: var(--line-strong); }
+        footer .spacer { margin-left: auto; }
+
+        .toast {
+            position: fixed;
+            left: 50%;
+            bottom: 26px;
+            transform: translate(-50%, 14px);
+            padding: 10px 18px;
+            border-radius: 999px;
+            background: rgba(9, 32, 31, 0.94);
+            border: 1px solid var(--line-strong);
+            font-size: 12.5px;
+            color: var(--ink);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 10;
+        }
+        .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+        @media (max-width: 640px) {
+            .shell { width: calc(100% - 28px); padding-bottom: 44px; }
+            .top nav { gap: 12px; font-size: 12.5px; }
+            .hero { padding-top: 36px; }
+            .preview { border-radius: 16px; }
+            .preview-cta { bottom: 14px; gap: 8px; }
+            .preview-cta .btn { padding: 10px 16px; font-size: 13px; }
+            .preview-cta .hint { display: none; }
+            .preview-tag { top: 10px; left: 10px; font-size: 10px; }
+            section { margin-top: 48px; }
+            footer .spacer { display: none; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            html { scroll-behavior: auto; }
+            .btn, .toast { transition: none; }
+        }
+    </style>
 </head>
 <body>
-    <h1 class="sr-only">Koi Pond Browser Homepage — an interactive koi pond for your new tab</h1>
-    <div id="vignette"></div>
-    <canvas id="wallpaper-canvas"></canvas>
-    <!-- Shape source of truth: the editor (editor.html) and the wallpaper share this
-         one file, so it must load before script.js -->
-    <script src="theme.js"></script>
-    <script src="koishape.js"></script>
-    <!-- WebGL generators for caustics / ripples (values = the baseline the user
-         approved, see the header of watergl.js). They only generate "the image to
-         composite"; compositing is still done by script.js's ctx — so the pond, fish,
-         food, clock and surface disturbance all stay untouched. -->
-    <script src="watergl.js"></script>
-    <script>globalThis.KoiShared = { THEME, KOI_SHAPE, WaterGL };</script>
-    <!-- src/app.js uses ES import/export; under file:// (Wallpaper Engine, opening
-         index.html directly, most apps that only load the HTML) Chromium blocks such
-         modules for CORS reasons and the page stays blank. app.bundle.js is the same
-         code compiled with esbuild into a plain script (IIFE) that works on any host.
-         Regenerate it after editing anything in src/: node tools/bundle.js -->
-    <script src="src/app.bundle.js"></script>
+<div class="shell">
+
+    <header class="top">
+        <img src="assets/icon-192.png" alt="" width="30" height="30">
+        <span class="name">Koi Pond</span>
+        <nav>
+            <a href="pond.html">Live pond</a>
+            <a href="https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design">GitHub</a>
+            <a href="#install">Install</a>
+        </nav>
+    </header>
+
+    <main>
+        <div class="hero">
+            <span class="eyebrow">New tab extension</span>
+            <h1>A quiet koi pond<br>for your <em>new tab</em>.</h1>
+            <p class="lede">
+                Light, colour and falling petals follow your real clock — bright at noon,
+                warm at dusk, dim at night. Move the cursor to ripple the water, click to
+                feed the koi, and they scatter when you come too close. The pond keeps
+                going while you work.
+            </p>
+            <div class="actions">
+                <a class="btn btn-primary" href="#install">Install the extension</a>
+                <a class="btn btn-ghost" href="pond.html">Open the live pond →</a>
+            </div>
+            <p class="fit">One line in a terminal. Python 3.8+, no admin rights, works in Chrome, Edge, Brave, Vivaldi and Firefox.</p>
+        </div>
+
+        <figure class="preview">
+            <img src="assets/og-image.jpg" width="1200" height="630"
+                 alt="The koi pond new tab: a search bar above the water, shortcut icons, and koi drifting under the light">
+            <span class="preview-tag">Preview</span>
+            <div class="preview-cta">
+                <a class="btn btn-primary" href="#install">Install the extension</a>
+                <span class="hint">Free · runs offline · nothing is tracked</span>
+            </div>
+        </figure>
+        <p class="preview-note">
+            Or <a href="pond.html">try the pond in this tab</a> before installing — the live page skips
+            only the recent-sites row, because a website cannot read browser history.
+        </p>
+
+        <section id="install">
+            <h2>Install in one line</h2>
+            <p class="sub">
+                The command downloads only the installer. It fetches the current project files,
+                stages the extension in a stable folder, and opens your browser's extension panel
+                so you can load it.
+            </p>
+
+            <div class="tabs" role="tablist" aria-label="Operating system">
+                <button class="tab" role="tab" id="tab-unix" aria-controls="panel-unix" aria-selected="true">macOS / Linux</button>
+                <button class="tab" role="tab" id="tab-win" aria-controls="panel-win" aria-selected="false">Windows</button>
+            </div>
+
+            <div class="panel" id="panel-unix" role="tabpanel" aria-labelledby="tab-unix">
+                <div class="panel-head">
+                    <span>Terminal</span>
+                    <button class="btn btn-ghost btn-small" data-copy="cmd-unix">Copy</button>
+                </div>
+<pre><code id="cmd-unix"><span class="prompt">$ </span>curl -fsSL https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -o /tmp/koi-install.py &amp;&amp; python3 /tmp/koi-install.py --extension</code></pre>
+            </div>
+
+            <div class="panel" id="panel-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+                <div class="panel-head">
+                    <span>Windows PowerShell</span>
+                    <button class="btn btn-ghost btn-small" data-copy="cmd-win">Copy</button>
+                </div>
+<pre><code id="cmd-win"><span class="prompt">&gt; </span>irm https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/raw/refs/heads/main/install_homepage.py -OutFile "$env:TEMP\koi-install.py"; py -3 "$env:TEMP\koi-install.py" --extension</code></pre>
+            </div>
+
+            <ol class="steps">
+                <li>Pick the browser that should get the pond — Chrome, Chromium, Edge, Brave, Vivaldi or Firefox.</li>
+                <li>When the extension panel opens, turn on <strong>Developer mode</strong> and click <strong>Load unpacked</strong>, choosing the staged folder the installer prints.</li>
+                <li>Press <strong>Ctrl+T</strong> / <strong>Cmd+T</strong>. The pond is your new tab — set your name once and it greets you.</li>
+            </ol>
+
+            <p class="preview-note">
+                Close the browser before installing if the extension panel does not open by itself.
+                Full steps, updates and uninstall are in the
+                <a href="https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design#readme">README</a>.
+            </p>
+        </section>
+
+        <section>
+            <h2>What you get</h2>
+            <div class="cards">
+                <article class="card">
+                    <h3>Real daylight</h3>
+                    <p>Light direction, colour and brightness follow your actual clock, so the pond matches the time on your desktop.</p>
+                </article>
+                <article class="card">
+                    <h3>A pond that keeps happening</h3>
+                    <p>Every minute or so a leaf or petal drifts down on its own. It lands, ripples the water, startles the fish, and they gather to look.</p>
+                </article>
+                <article class="card">
+                    <h3>Search and shortcuts</h3>
+                    <p>A liquid-glass search bar with Google, Bing, DuckDuckGo and Yahoo, plus a draggable dock of your own links.</p>
+                </article>
+                <article class="card">
+                    <h3>Recent sites</h3>
+                    <p>In the extension, a second row shows up to six sites from your last week of history — read locally, never sent anywhere.</p>
+                </article>
+                <article class="card">
+                    <h3>Fits your machine</h3>
+                    <p>The renderer measures frame pace and adjusts resolution to the device, bounded by a Quality Floor you control.</p>
+                </article>
+                <article class="card">
+                    <h3>Works offline</h3>
+                    <p>No account, no server, no tracking. Everything — art, sprites and the compiled bundle — ships with the page.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <span>Koi Pond Browser Homepage</span>
+        <a href="https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design">Source</a>
+        <a href="https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design#readme">README</a>
+        <a href="https://github.com/Istiaq-Alam/KoiPond-Browser-Homepage-Design/releases">Releases</a>
+        <span class="spacer">Pond design by Rezaye Rabbi (RzX), MIT.</span>
+    </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+
+    function select(tab) {
+        tabs.forEach(function (t) {
+            var on = t === tab;
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            var panel = document.getElementById(t.getAttribute('aria-controls'));
+            if (panel) panel.hidden = !on;
+        });
+    }
+
+    tabs.forEach(function (tab, index) {
+        tab.addEventListener('click', function () { select(tab); });
+        tab.addEventListener('keydown', function (event) {
+            var next = null;
+            if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+            if (event.key === 'ArrowLeft') next = tabs[(index - 1 + tabs.length) % tabs.length];
+            if (!next) return;
+            event.preventDefault();
+            select(next);
+            next.focus();
+        });
+    });
+
+    var toast = document.getElementById('toast');
+    var toastTimer = 0;
+
+    function flash(message) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(function () { toast.classList.remove('show'); }, 1800);
+    }
+
+    function copyFrom(id) {
+        var node = document.getElementById(id);
+        if (!node) return;
+        var text = node.textContent.replace(/^\s*[$>]\s*/, '').trim();
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+                flash('Command copied');
+            }, function () {
+                selectNode(node);
+            });
+            return;
+        }
+        selectNode(node);
+    }
+
+    function selectNode(node) {
+        var range = document.createRange();
+        range.selectNodeContents(node);
+        var selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        flash('Press Ctrl+C / Cmd+C to copy');
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) {
+        button.addEventListener('click', function () { copyFrom(button.getAttribute('data-copy')); });
+    });
+})();
+</script>
 </body>
 </html>

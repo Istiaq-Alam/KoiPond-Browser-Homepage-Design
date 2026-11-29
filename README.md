@@ -5,6 +5,19 @@ something else.
 
 ![Koi pond extension new tab with search, shortcut icons and recently visited sites](assets/preview.gif)
 
+## Project page
+
+[The landing page](https://istiaq-alam.github.io/KoiPond-Browser-Homepage-Design/)
+is what GitHub Pages serves at the root (`index.html`), for sharing and for the
+portfolio listing: the preview image with an **Install the extension** button,
+the one-line commands for macOS/Linux and Windows, and a short feature list.
+
+The pond itself lives at `pond.html`, so the new tab never shows an install
+prompt or any project chrome. `pond.html` is the page the extension build derives
+its own `index.html` from, and the page Wallpaper Engine loads. The old
+`preview.html` address redirects to the root, and the landing page is not copied
+into the extension zip.
+
 ## Install
 
 The KoiPond-Browser-Homepage extension is the main product. You do **not** need
@@ -219,11 +232,11 @@ what you typed if that request fails.
 
 ## Try the page without installing
 
-Open `index.html` directly in a browser, or serve the folder locally:
+Open `pond.html` directly in a browser, or serve the folder locally:
 
 ```bash
 python3 -m http.server 8000
-# http://localhost:8000/
+# http://localhost:8000/pond.html
 ```
 
 This shows the pond, search and shortcuts. The recent-sites row is
@@ -328,11 +341,11 @@ If you do not want to run the installer:
 
 | URL | Effect |
 | --- | --- |
-| `index.html` | Normal pond, light follows real time |
-| `index.html?weather=rain` | Start with rain |
-| `index.html?weather=clear` | Start clear |
-| `index.html?debug` | Expose the app object as `window.__pondDebug` for inspection |
-| `index.html?settings=1` | Open the website customizer immediately (when KoiPond is on) |
+| `pond.html` | Normal pond, light follows real time |
+| `pond.html?weather=rain` | Start with rain |
+| `pond.html?weather=clear` | Start clear |
+| `pond.html?debug` | Expose the app object as `window.__pondDebug` for inspection |
+| `pond.html?settings=1` | Open the website customizer immediately (when KoiPond is on) |
 
 ## Settings
 
@@ -374,7 +387,7 @@ defaults** reloads the page and clears them.
 - **The recent-sites row is empty.** It needs the browsing-history permission and
   some history for the last seven days. It is intentionally hidden on the plain
   page and when the extension cannot read history.
-- **Blank page when opened from disk.** `index.html` loads
+- **Blank page when opened from disk.** `pond.html` loads
   `src/app.bundle.js`, a pre-compiled script. If it is missing, rebuild it:
   `npx --yes esbuild src/app.js --bundle --format=iife --target=es2018 --outfile=src/app.bundle.js`.
 - **Homepage stopped working.** The install folder was moved or renamed, or the
@@ -389,7 +402,8 @@ defaults** reloads the page and clears them.
 ## Project layout
 
 ```
-index.html              entry page: canvas, styles, scripts, compiled bundle
+index.html              landing page at the GitHub Pages root (install button)
+pond.html               pond entry page: canvas, styles, scripts, compiled bundle
 style.css               full-screen layout and loading background
 theme.js                visual tokens: colours, light, water, clock, UI palette
 koishape.js             single source of truth for koi body/fin/eye geometry
@@ -402,7 +416,7 @@ install_homepage.py     cross-platform installer (extension or local homepage)
 extension/              manifest, icons, popup/options pages and extension README
 src/
   app.js                composition root (wired into src/app.bundle.js)
-  app.bundle.js         compiled IIFE build loaded by index.html
+  app.bundle.js         compiled IIFE build loaded by pond.html
   popup.js              extension popup entry (wired into src/popup.bundle.js)
   popup.bundle.js       compiled customizer loaded by popup.html
   builtins.js           list of built-in creatures and features

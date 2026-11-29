@@ -150,7 +150,7 @@ export function createPondApp(canvas) {
 export const app = createPondApp(document.getElementById('wallpaper-canvas'));
 const params = new URLSearchParams(location.search);
 if (params.has('debug')) window.__pondDebug = app;
-// Preview/dev: index.html?weather=rain|clear — the host has no such parameter; the
+// Preview/dev: pond.html?weather=rain|clear — the host has no such parameter; the
 // release build shows no UI (weather is controlled only by the host property
 // config.weather). It is also the entry point for the "web demo" path.
 // Warning: a wrong value (e.g. the old ?weather=overcast) must only warn; it must

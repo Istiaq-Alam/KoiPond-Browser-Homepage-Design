@@ -24,7 +24,7 @@ import { ensureTopStack, releaseTopStack } from './top-stack.js';
  * belongs to the water rather than floating on top of it.
  *
  * ── Why a <p> and not the page's <h1> ──
- * index.html carries the document's single, static <h1> (visually hidden: the page
+ * pond.html carries the document's single, static <h1> (visually hidden: the page
  * is canvas). "Good morning, <name>" is a greeting, not the page's topic, and it
  * changes every few minutes — an h1 that a search engine reads as "Sweet dreams,
  * Spyder" is worse than none. It only looks like a heading.

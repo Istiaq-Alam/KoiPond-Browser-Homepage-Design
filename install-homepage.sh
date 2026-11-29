@@ -662,10 +662,10 @@ run() {
 # ---------------------------------------------------------------------------
 install_files() {
   step "Installing the pond"
-  [[ -f "$SCRIPT_DIR/index.html" ]] || die "index.html missing - run this from the project folder."
+  [[ -f "$SCRIPT_DIR/pond.html" ]] || die "pond.html missing - run this from the project folder."
   [[ -f "$SCRIPT_DIR/src/app.bundle.js" ]] || die "src/app.bundle.js missing - rebuild the bundle first."
 
-  local items=(index.html style.css theme.js koishape.js watergl.js project.json assets src)
+  local items=(pond.html style.css theme.js koishape.js watergl.js project.json assets src)
 
   if (( DRY_RUN )); then
     note "[dry-run] would copy: ${items[*]}"
@@ -684,14 +684,13 @@ install_files() {
     [[ "$reply" =~ ^[yY]$ ]] || die "Choose another folder with --install-dir."
   fi
 
-  local item
+  local item dest
   for item in "${items[@]}"; do
     [[ -e "$SCRIPT_DIR/$item" ]] || continue
-    if [[ -d "$SCRIPT_DIR/$item" ]]; then
-      cp -a "$SCRIPT_DIR/$item" "$INSTALL_DIR/" || die "Failed to copy $item"
-    else
-      cp -a "$SCRIPT_DIR/$item" "$INSTALL_DIR/" || die "Failed to copy $item"
-    fi
+    # The local server serves the pond at the root, so it keeps the index.html name.
+    dest="$item"
+    [[ "$item" == pond.html ]] && dest=index.html
+    cp -a "$SCRIPT_DIR/$item" "$INSTALL_DIR/$dest" || die "Failed to copy $item"
   done
   printf 'installed %s\n' "$SITE_URL" > "$INSTALL_DIR/.koi-pond"
 

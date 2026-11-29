@@ -1,7 +1,7 @@
 /* Rebuilds src/app.js (and everything it imports) into src/app.bundle.js, and
    the toolbar popup entry into src/popup.bundle.js.
-   Needed because index.html cannot load src/app.js as type="module": under
-   file:// (Wallpaper Engine, double-clicking index.html, Lively, or any app that
+   Needed because pond.html cannot load src/app.js as type="module": under
+   file:// (Wallpaper Engine, double-clicking pond.html, Lively, or any app that
    serves the HTML without a server) Chromium blocks ES modules for CORS reasons
    and the page stays blank. The extension popup uses the same customizer module,
    so it needs its own IIFE too.
