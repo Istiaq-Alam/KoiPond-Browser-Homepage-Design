@@ -33,6 +33,14 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
     const dprCap = profile ? profile.dprCap : 2;
     const QUALITY_MIN = profile ? profile.minQuality : 0.55;
     let quality = profile ? profile.quality : 1;   // 1 = full capped device pixel ratio
+    // The floor is also a user setting (settings panel → Quality Floor), because
+    // "how blurry may it get before it gives up on smoothness" is taste: 0 means
+    // "keep the device profile's own floor". Read live, so a change applies on
+    // the next frame instead of needing a reload.
+    function qualityFloor() {
+        const v = Number(config.qualityFloor);
+        return Number.isFinite(v) && v > 0 ? Math.min(1, Math.max(0.2, v)) : QUALITY_MIN;
+    }
     let lastDrawAt = 0, lastTuneAt = 0, periodEma = 0;
     function applyCanvasSize() {
         const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
@@ -41,6 +49,10 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
         ctx.setTransform(dpr * quality, 0, 0, dpr * quality, 0, 0);
     }
     function tuneQuality(now) {
+        // A raised floor must take effect immediately, not only when the tuner
+        // gets around to creeping back up (which needs spare frame time).
+        const floor = qualityFloor();
+        if (quality < floor) { quality = floor; applyCanvasSize(); }
         // Frame period, not draw() duration: when the GPU is the bottleneck the
         // js-side draw returns quickly and only rAF pacing shows the stutter.
         if (lastDrawAt) periodEma = periodEma ? periodEma * 0.85 + (now - lastDrawAt) * 0.15 : now - lastDrawAt;
@@ -53,8 +65,8 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
         // 30 fps device would be judged slow at 33 ms and downscale forever.
         const cap = config.fps || (profile && profile.fpsCap) || 0;
         const target = cap > 0 ? 1000 / cap : 1000 / 60;
-        if (periodEma > target * 1.6 && quality > QUALITY_MIN) {
-            quality = Math.max(QUALITY_MIN, quality * 0.8);
+        if (periodEma > target * 1.6 && quality > floor) {
+            quality = Math.max(floor, quality * 0.8);
             applyCanvasSize();
         } else if (periodEma < target * 1.05 && quality < 1) {
             quality = Math.min(1, quality * 1.08);   // Creep back up, so a hitch does not stick

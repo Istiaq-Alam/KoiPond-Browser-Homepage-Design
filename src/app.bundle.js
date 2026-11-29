@@ -341,6 +341,11 @@
     // Frame-rate cap (0 = unlimited). Pushed by the host: WE sends it through
     // applyGeneralProperties({fps}); see core/loop.js and platform/properties.js.
     fps: 0,
+    // Lowest fraction of full resolution the adaptive renderer may drop to
+    // (0.2–1, 0 = use the device profile's own floor). The renderer measures
+    // frame pace and trades sharpness for speed down to this bound, so lowering
+    // it is how a slow machine gets a smoother pond at the cost of some blur.
+    qualityFloor: 0,
     // Night dimming multiplier (0–1.3, 1.0 = the current look). "Too dark at
     // night" is the biggest taste disagreement around this feature, so it gets
     // its own fine-grained control.
@@ -1143,7 +1148,55 @@
   var traceClosedSmooth = KOI_SHAPE.traceClosedSmooth;
   function createFishRenderer({ config }) {
     const FISH_SCALES = false;
+    const BODY_STEPS = 32;
+    const SHADOW_STEPS = 11;
+    const renderCache = /* @__PURE__ */ new WeakMap();
+    function cacheOf(fish) {
+      let c = renderCache.get(fish);
+      if (c) return c;
+      c = {
+        cum: new Array(fish.numSegments).fill(0),
+        // arc length at each spine point
+        wave: null,
+        wnx: null,
+        wny: null,
+        // displaced spine + its normals
+        pts: [],
+        // outline points, filled in place
+        shPX: [],
+        shPY: [],
+        shPNX: [],
+        shPNY: [],
+        shPW: [],
+        palette: null,
+        // colour strings derived from the fish colour
+        bodyGrad: null,
+        bodyX: 0,
+        bodyY: 0,
+        bodyW: 0,
+        skinGrad: null,
+        skinX: 0,
+        skinY: 0,
+        skinW: 0,
+        sheenGrad: null,
+        sheenKey: "",
+        shadowStyles: null,
+        shadowTail: "",
+        shadowKey: ""
+      };
+      for (let i = 0; i < (BODY_STEPS + 1) * 2 + 5; i++) c.pts.push([0, 0]);
+      for (let i = 0; i <= SHADOW_STEPS; i++) {
+        c.shPX.push(0);
+        c.shPY.push(0);
+        c.shPNX.push(0);
+        c.shPNY.push(0);
+        c.shPW.push(0);
+      }
+      renderCache.set(fish, c);
+      return c;
+    }
     function drawFish(ctx) {
+      const cache = cacheOf(this);
       let dropAlpha = 1;
       if (this.drop) {
         const p = Math.min(1, this.drop.t / this.drop.dur);
@@ -1163,11 +1216,18 @@
       let segs = this.segments;
       if (this.waveEnv > 0) {
         const NL = this.numSegments - 1;
-        segs = new Array(this.numSegments);
-        for (let i = 0; i < this.numSegments; i++) {
-          segs[i] = { x: this.segments[i].x, y: this.segments[i].y };
+        if (!cache.wave) {
+          cache.wave = new Array(this.numSegments);
+          for (let i = 0; i < this.numSegments; i++) cache.wave[i] = { x: 0, y: 0 };
+          cache.wnx = new Array(this.numSegments);
+          cache.wny = new Array(this.numSegments);
         }
-        const wnx = [], wny = [];
+        segs = cache.wave;
+        for (let i = 0; i < this.numSegments; i++) {
+          segs[i].x = this.segments[i].x;
+          segs[i].y = this.segments[i].y;
+        }
+        const wnx = cache.wnx, wny = cache.wny;
         for (let i = 1; i < this.numSegments; i++) {
           const dx = this.segments[i].x - this.segments[i - 1].x;
           const dy = this.segments[i].y - this.segments[i - 1].y;
@@ -1182,10 +1242,12 @@
           segs[i].y += wny[i] * off2;
         }
       }
-      let cum = [0], total = 0;
+      const cum = cache.cum;
+      cum[0] = 0;
+      let total = 0;
       for (let i = 1; i < segs.length; i++) {
         total += Math.hypot(segs[i].x - segs[i - 1].x, segs[i].y - segs[i - 1].y);
-        cum.push(total);
+        cum[i] = total;
       }
       if (total < 2) total = 2;
       const BODY_SPAN = 0.78 * (this.shape ? this.shape.bodyLen : 1);
@@ -1207,7 +1269,8 @@
       }
       const W = this.shape ? ((bw) => KOI_SHAPE.shapeWidth(bw, this.shape)) : KOI_SHAPE.koiWidth;
       let maxHalf = total * 0.78 * 0.168 * (this.shape ? this.shape.bodyH : 1);
-      let N = 32, pts = [];
+      const N = BODY_STEPS, pts = cache.pts;
+      let pi = 0;
       const FRONT = 0.045;
       let nose = at(FRONT * BODY_SPAN);
       let noseW = W(FRONT) * maxHalf;
@@ -1215,26 +1278,27 @@
       for (let i = 0; i <= N; i++) {
         let bw = FRONT + (1 - FRONT) * (i / N);
         let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
-        pts.push([p.x + p.nx * w, p.y + p.ny * w]);
+        const q = pts[pi++];
+        q[0] = p.x + p.nx * w;
+        q[1] = p.y + p.ny * w;
       }
       for (let i = N; i >= 0; i--) {
         let bw = FRONT + (1 - FRONT) * (i / N);
         let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
-        pts.push([p.x - p.nx * w, p.y - p.ny * w]);
+        const q = pts[pi++];
+        q[0] = p.x - p.nx * w;
+        q[1] = p.y - p.ny * w;
       }
       for (let j = 1; j <= 5; j++) {
         let a = -Math.PI / 2 + Math.PI * (j / 6);
         let lat = Math.sin(a) * noseW;
         let fwd = Math.cos(a) * capDepth;
-        pts.push([
-          nose.x + nose.nx * lat - nose.tx * fwd,
-          nose.y + nose.ny * lat - nose.ty * fwd
-        ]);
+        const q = pts[pi++];
+        q[0] = nose.x + nose.nx * lat - nose.tx * fwd;
+        q[1] = nose.y + nose.ny * lat - nose.ty * fwd;
       }
-      function bodyPath() {
-        ctx.beginPath();
-        traceClosedSmooth(ctx, pts);
-      }
+      const outline = new Path2D();
+      traceClosedSmooth(outline, pts);
       let deep = 1 - this.depth;
       let off = maxHalf * (0.75 + (1 - deep) * 1.35);
       let shX = -lx() * off, shY = -ly() * off;
@@ -1243,21 +1307,26 @@
       ctx.translate(shX, shY);
       ctx.lineJoin = "round";
       {
-        const NSH = 11;
-        const PX = [], PY = [], PNX = [], PNY = [], PW = [];
+        const NSH = SHADOW_STEPS;
+        const PX = cache.shPX, PY = cache.shPY, PNX = cache.shPNX, PNY = cache.shPNY, PW = cache.shPW;
         for (let k = 0; k <= NSH; k++) {
           const bw = FRONT + (1 - FRONT) * (k / NSH);
           const p = at(bw * BODY_SPAN);
-          PX.push(p.x);
-          PY.push(p.y);
-          PNX.push(p.nx);
-          PNY.push(p.ny);
-          PW.push(W(bw) * maxHalf);
+          PX[k] = p.x;
+          PY[k] = p.y;
+          PNX[k] = p.nx;
+          PNY[k] = p.ny;
+          PW[k] = W(bw) * maxHalf;
         }
         const noseS = at(FRONT * BODY_SPAN);
         const noseW0 = W(FRONT) * maxHalf;
         const PADS = [0.8, 4.2, 7.6];
         const AMPS = [0.9, 0.56, 0.28];
+        if (cache.shadowKey !== String(this.depth)) {
+          cache.shadowStyles = AMPS.map((a) => THEME.fish.shadow + (shBase * a).toFixed(3) + ")");
+          cache.shadowTail = THEME.fish.shadow + (shBase * 0.34).toFixed(3) + ")";
+          cache.shadowKey = String(this.depth);
+        }
         for (let s2 = 0; s2 < 3; s2++) {
           const pad = PADS[s2] * (1.15 - deep * 0.28);
           ctx.beginPath();
@@ -1281,7 +1350,7 @@
             );
           }
           ctx.closePath();
-          ctx.fillStyle = THEME.fish.shadow + (shBase * AMPS[s2]).toFixed(3) + ")";
+          ctx.fillStyle = cache.shadowStyles[s2];
           ctx.fill();
         }
         const tp2 = at(BODY_SPAN);
@@ -1297,65 +1366,95 @@
           tp2.y + tp2.ty * maxHalf * 1.35 + tp2.ny * pedW2 * 1.5
         );
         ctx.closePath();
-        ctx.fillStyle = THEME.fish.shadow + (shBase * 0.34).toFixed(3) + ")";
+        ctx.fillStyle = cache.shadowTail;
         ctx.fill();
       }
       ctx.restore();
       let lit = at(0.44 * BODY_SPAN);
       let gw = maxHalf * 1.15;
-      let ab = mixHex(this.color, WATER_TINT, (1 - this.depth) * 0.52);
-      let con = 0.45 + 0.55 * this.depth;
-      let bodyGrad = ctx.createLinearGradient(
-        lit.x + lx() * gw,
-        lit.y + ly() * gw,
-        lit.x - lx() * gw,
-        lit.y - ly() * gw
-      );
-      bodyGrad.addColorStop(0, shadeColor(ab, 0.34 * con));
-      bodyGrad.addColorStop(0.4, ab);
-      bodyGrad.addColorStop(0.78, shadeColor(ab, -0.14 * con));
-      bodyGrad.addColorStop(1, shadeColor(ab, -0.3 * con));
-      bodyPath();
-      if (this.skinReady && this.skin && this.skin.naturalWidth) {
-        ctx.save();
-        ctx.clip();
-        const keepA = ctx.globalAlpha;
-        ctx.globalAlpha = 1;
-        bodyPath();
-        ctx.fillStyle = this.noseColor || "#ffffff";
-        ctx.fill();
-        drawSkinOnBody(ctx, at, BODY_SPAN, W, maxHalf, this.skin, nose, noseW, capDepth);
-        ctx.globalAlpha = keepA;
-        ctx.restore();
-        let lg = ctx.createLinearGradient(
+      const paletteKey = this.color + "|" + this.depth;
+      if (!cache.palette || cache.palette.key !== paletteKey) {
+        const ab2 = mixHex(this.color, WATER_TINT, (1 - this.depth) * 0.52);
+        const con2 = 0.45 + 0.55 * this.depth;
+        cache.palette = {
+          key: paletteKey,
+          con: con2,
+          stops: [
+            shadeColor(ab2, 0.34 * con2),
+            // Lit side
+            ab2,
+            shadeColor(ab2, -0.14 * con2),
+            shadeColor(ab2, -0.3 * con2)
+            // Shadow side
+          ],
+          finFill: hexRgba(varyHexColor(this.color, 0.55), 0.3),
+          finEdge: hexRgba(varyHexColor(this.color, 0.68), 0.24),
+          tailFill: hexRgba(varyHexColor(this.color, 0.58), 0.5),
+          tailEdge: hexRgba(varyHexColor(this.color, 0.72), 0.38)
+        };
+        cache.bodyGrad = cache.skinGrad = null;
+      }
+      const palette = cache.palette;
+      const con = palette.con;
+      let bodyGrad = cache.bodyGrad;
+      if (!bodyGrad || Math.abs(cache.bodyX - lit.x) > 1.5 || Math.abs(cache.bodyY - lit.y) > 1.5 || Math.abs(cache.bodyW - gw) > 0.75) {
+        bodyGrad = ctx.createLinearGradient(
           lit.x + lx() * gw,
           lit.y + ly() * gw,
           lit.x - lx() * gw,
           lit.y - ly() * gw
         );
-        lg.addColorStop(0, "rgba(255,253,240," + (0.3 * con).toFixed(3) + ")");
-        lg.addColorStop(0.42, "rgba(255,253,240,0)");
-        lg.addColorStop(0.8, "rgba(10,30,28," + (0.16 * con).toFixed(3) + ")");
-        lg.addColorStop(1, "rgba(10,30,28," + (0.3 * con).toFixed(3) + ")");
-        bodyPath();
+        bodyGrad.addColorStop(0, palette.stops[0]);
+        bodyGrad.addColorStop(0.4, palette.stops[1]);
+        bodyGrad.addColorStop(0.78, palette.stops[2]);
+        bodyGrad.addColorStop(1, palette.stops[3]);
+        cache.bodyGrad = bodyGrad;
+        cache.bodyX = lit.x;
+        cache.bodyY = lit.y;
+        cache.bodyW = gw;
+      }
+      if (this.skinReady && this.skin && this.skin.naturalWidth) {
+        ctx.save();
+        ctx.clip(outline);
+        const keepA = ctx.globalAlpha;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = this.noseColor || "#ffffff";
+        ctx.fill(outline);
+        drawSkinOnBody(ctx, at, BODY_SPAN, W, maxHalf, this.skin, nose, noseW, capDepth);
+        ctx.globalAlpha = keepA;
+        ctx.restore();
+        let lg = cache.skinGrad;
+        if (!lg || Math.abs(cache.skinX - lit.x) > 1.5 || Math.abs(cache.skinY - lit.y) > 1.5 || Math.abs(cache.skinW - gw) > 0.75) {
+          lg = ctx.createLinearGradient(
+            lit.x + lx() * gw,
+            lit.y + ly() * gw,
+            lit.x - lx() * gw,
+            lit.y - ly() * gw
+          );
+          lg.addColorStop(0, "rgba(255,253,240," + (0.3 * con).toFixed(3) + ")");
+          lg.addColorStop(0.42, "rgba(255,253,240,0)");
+          lg.addColorStop(0.8, "rgba(10,30,28," + (0.16 * con).toFixed(3) + ")");
+          lg.addColorStop(1, "rgba(10,30,28," + (0.3 * con).toFixed(3) + ")");
+          cache.skinGrad = lg;
+          cache.skinX = lit.x;
+          cache.skinY = lit.y;
+          cache.skinW = gw;
+        }
         ctx.fillStyle = lg;
-        ctx.fill();
-        bodyPath();
+        ctx.fill(outline);
         ctx.globalAlpha = (1 - this.depth) * 0.34;
         ctx.fillStyle = WATER_TINT;
-        ctx.fill();
+        ctx.fill(outline);
         ctx.globalAlpha = 1;
       } else {
         ctx.fillStyle = bodyGrad;
-        ctx.fill();
+        ctx.fill(outline);
       }
       ctx.save();
-      bodyPath();
-      ctx.clip();
-      bodyPath();
+      ctx.clip(outline);
       ctx.strokeStyle = THEME.fish.outline;
       ctx.lineWidth = maxHalf * 0.22;
-      ctx.stroke();
+      ctx.stroke(outline);
       for (let k = 0; k < this.spotRanges.length; k++) {
         let rg = this.spotRanges[k];
         let u0 = rg[0], u1 = rg[1], mid = (u0 + u1) * 0.5;
@@ -1428,11 +1527,21 @@
           else ctx.lineTo(px, py);
         }
         let s0 = at(0.06 * BODY_SPAN), s1 = at(0.94 * BODY_SPAN);
-        let sg = ctx.createLinearGradient(s0.x, s0.y, s1.x, s1.y);
-        sg.addColorStop(0, THEME.fish.sheen + "0)");
-        sg.addColorStop(0.3, THEME.fish.sheen + (this.sheen * 0.8).toFixed(3) + ")");
-        sg.addColorStop(0.64, THEME.fish.sheen + (this.sheen * 0.92).toFixed(3) + ")");
-        sg.addColorStop(1, THEME.fish.sheen + "0)");
+        let sg = cache.sheenGrad;
+        const sheenKey = String(this.sheen);
+        if (!sg || cache.sheenKey !== sheenKey || Math.abs(cache.sheenX0 - s0.x) > 2 || Math.abs(cache.sheenY0 - s0.y) > 2 || Math.abs(cache.sheenX1 - s1.x) > 2 || Math.abs(cache.sheenY1 - s1.y) > 2) {
+          sg = ctx.createLinearGradient(s0.x, s0.y, s1.x, s1.y);
+          sg.addColorStop(0, THEME.fish.sheen + "0)");
+          sg.addColorStop(0.3, THEME.fish.sheen + (this.sheen * 0.8).toFixed(3) + ")");
+          sg.addColorStop(0.64, THEME.fish.sheen + (this.sheen * 0.92).toFixed(3) + ")");
+          sg.addColorStop(1, THEME.fish.sheen + "0)");
+          cache.sheenGrad = sg;
+          cache.sheenKey = sheenKey;
+          cache.sheenX0 = s0.x;
+          cache.sheenY0 = s0.y;
+          cache.sheenX1 = s1.x;
+          cache.sheenY1 = s1.y;
+        }
         ctx.strokeStyle = sg;
         ctx.lineWidth = maxHalf * 0.24;
         ctx.lineCap = "round";
@@ -1484,9 +1593,9 @@
         ctx.translate(bx, by);
         ctx.rotate(ang);
         KOI_SHAPE.pectoralFinPath(ctx, fl);
-        ctx.fillStyle = hexRgba(varyHexColor(this.color, 0.55), 0.3);
+        ctx.fillStyle = palette.finFill;
         ctx.fill();
-        ctx.strokeStyle = hexRgba(varyHexColor(this.color, 0.68), 0.24);
+        ctx.strokeStyle = palette.finEdge;
         ctx.lineWidth = 0.9;
         ctx.stroke();
         ctx.restore();
@@ -1499,9 +1608,9 @@
       ctx.translate(tp.x, tp.y);
       ctx.rotate(tAng);
       KOI_SHAPE.tailFinPath(ctx, tl, pedW);
-      ctx.fillStyle = hexRgba(varyHexColor(this.color, 0.58), 0.5);
+      ctx.fillStyle = palette.tailFill;
       ctx.fill();
-      ctx.strokeStyle = hexRgba(varyHexColor(this.color, 0.72), 0.38);
+      ctx.strokeStyle = palette.tailEdge;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.strokeStyle = THEME.fish.finEdge;
@@ -1536,10 +1645,9 @@
         ctx.fillStyle = THEME.fish.eyeHi;
         ctx.fill();
       }
-      bodyPath();
       ctx.globalAlpha = (1 - this.depth) * 0.1;
       ctx.fillStyle = WATER_TINT;
-      ctx.fill();
+      ctx.fill(outline);
       ctx.globalAlpha = 1;
       if (this.drop) ctx.restore();
     }
@@ -2030,6 +2138,10 @@
     const dprCap = profile ? profile.dprCap : 2;
     const QUALITY_MIN = profile ? profile.minQuality : 0.55;
     let quality = profile ? profile.quality : 1;
+    function qualityFloor() {
+      const v = Number(config.qualityFloor);
+      return Number.isFinite(v) && v > 0 ? Math.min(1, Math.max(0.2, v)) : QUALITY_MIN;
+    }
     let lastDrawAt = 0, lastTuneAt = 0, periodEma = 0;
     function applyCanvasSize() {
       const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
@@ -2038,14 +2150,19 @@
       ctx.setTransform(dpr * quality, 0, 0, dpr * quality, 0, 0);
     }
     function tuneQuality(now) {
+      const floor = qualityFloor();
+      if (quality < floor) {
+        quality = floor;
+        applyCanvasSize();
+      }
       if (lastDrawAt) periodEma = periodEma ? periodEma * 0.85 + (now - lastDrawAt) * 0.15 : now - lastDrawAt;
       lastDrawAt = now;
       if (now - lastTuneAt < 600) return;
       lastTuneAt = now;
       const cap = config.fps || profile && profile.fpsCap || 0;
       const target = cap > 0 ? 1e3 / cap : 1e3 / 60;
-      if (periodEma > target * 1.6 && quality > QUALITY_MIN) {
-        quality = Math.max(QUALITY_MIN, quality * 0.8);
+      if (periodEma > target * 1.6 && quality > floor) {
+        quality = Math.max(floor, quality * 0.8);
         applyCanvasSize();
       } else if (periodEma < target * 1.05 && quality < 1) {
         quality = Math.min(1, quality * 1.08);
@@ -2544,7 +2661,7 @@
   function attachProperties(config, syncKois) {
     const previous = window.wallpaperPropertyListener, previousLively = window.livelyPropertyListener;
     window.__koiHosted = !!(previous && typeof previous.applyUserProperties === "function");
-    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3], clockFormat: [0, 1] };
+    const numeric = { fishCount: [0, 300], fishSpeed: [0, 5], fishSize: [0.1, 5], rippleStrength: [0, 5], waterHue: [0, 360], weather: [0, 1], nightDim: [0, 1.3], clockFormat: [0, 1], qualityFloor: [0, 1] };
     const applyUserProperties = (properties) => {
       for (const [key, property] of Object.entries(properties || {})) {
         if (!(key in config) || !property || !("value" in property)) continue;
@@ -2628,6 +2745,9 @@
     { key: "enableCaustics", type: "bool", label: "Enable Light Caustics" },
     { key: "enableFeeding", type: "bool", label: "Enable Feeding on Click" },
     { key: "shyFish", type: "bool", label: "Fish Avoid Cursor (Shy)" },
+    // 0 = the floor the device profile picked; anything above it is a promise
+    // "never get blurrier than this", so dragging left buys speed, right sharpness.
+    { key: "qualityFloor", type: "range", label: "Quality Floor (0 = device auto)", min: 0, max: 1, step: 0.05 },
     { key: "fishCount", type: "range", label: "Number of Koi", min: 10, max: 200, step: 1 },
     { key: "fishSize", type: "range", label: "Fish Size Multiplier", min: 0.5, max: 3, step: 0.01 },
     { key: "fishSpeed", type: "range", label: "Fish Speed Multiplier", min: 0.5, max: 3, step: 0.01 },

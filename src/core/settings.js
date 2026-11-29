@@ -62,6 +62,11 @@ export const DEFAULT_SETTINGS = {
     // Frame-rate cap (0 = unlimited). Pushed by the host: WE sends it through
     // applyGeneralProperties({fps}); see core/loop.js and platform/properties.js.
     fps: 0,
+    // Lowest fraction of full resolution the adaptive renderer may drop to
+    // (0.2–1, 0 = use the device profile's own floor). The renderer measures
+    // frame pace and trades sharpness for speed down to this bound, so lowering
+    // it is how a slow machine gets a smoother pond at the cost of some blur.
+    qualityFloor: 0,
     // Night dimming multiplier (0–1.3, 1.0 = the current look). "Too dark at
     // night" is the biggest taste disagreement around this feature, so it gets
     // its own fine-grained control.

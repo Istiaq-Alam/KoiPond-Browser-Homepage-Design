@@ -50,6 +50,9 @@ const FIELDS = [
 	{ key: 'enableCaustics', type: 'bool', label: 'Enable Light Caustics' },
 	{ key: 'enableFeeding', type: 'bool', label: 'Enable Feeding on Click' },
 	{ key: 'shyFish', type: 'bool', label: 'Fish Avoid Cursor (Shy)' },
+	// 0 = the floor the device profile picked; anything above it is a promise
+	// "never get blurrier than this", so dragging left buys speed, right sharpness.
+	{ key: 'qualityFloor', type: 'range', label: 'Quality Floor (0 = device auto)', min: 0, max: 1, step: 0.05 },
 	{ key: 'fishCount', type: 'range', label: 'Number of Koi', min: 10, max: 200, step: 1 },
 	{ key: 'fishSize', type: 'range', label: 'Fish Size Multiplier', min: 0.5, max: 3, step: 0.01 },
 	{ key: 'fishSpeed', type: 'range', label: 'Fish Speed Multiplier', min: 0.5, max: 3, step: 0.01 },

@@ -16,7 +16,39 @@ const traceClosedSmooth = KOI_SHAPE.traceClosedSmooth;
 
 export function createFishRenderer({ config }) {
 const FISH_SCALES = false;
+// ---- Per-fish scratch ------------------------------------------------------
+// drawFish() runs for every fish on every frame and used to rebuild the same
+// things each time: the 71-point outline was traced about six times per fish
+// (base fill, clip, outline, absorption, skin base), the gradient stops were
+// recomputed with mixHex/shadeColor, and the spine/shadow buffers were fresh
+// arrays. None of that changes at 60 Hz, so it is kept per fish. A WeakMap
+// leaves the creature objects alone and lets an entry die with its fish.
+const BODY_STEPS = 32;      // outline resolution along each flank
+const SHADOW_STEPS = 11;    // spine samples under the shadow band
+const renderCache = new WeakMap();
+function cacheOf(fish) {
+    let c = renderCache.get(fish);
+    if (c) return c;
+    c = {
+        cum: new Array(fish.numSegments).fill(0),   // arc length at each spine point
+        wave: null, wnx: null, wny: null,           // displaced spine + its normals
+        pts: [],                                    // outline points, filled in place
+        shPX: [], shPY: [], shPNX: [], shPNY: [], shPW: [],
+        palette: null,                              // colour strings derived from the fish colour
+        bodyGrad: null, bodyX: 0, bodyY: 0, bodyW: 0,
+        skinGrad: null, skinX: 0, skinY: 0, skinW: 0,
+        sheenGrad: null, sheenKey: '',
+        shadowStyles: null, shadowTail: '', shadowKey: ''
+    };
+    for (let i = 0; i < (BODY_STEPS + 1) * 2 + 5; i++) c.pts.push([0, 0]);
+    for (let i = 0; i <= SHADOW_STEPS; i++) {
+        c.shPX.push(0); c.shPY.push(0); c.shPNX.push(0); c.shPNY.push(0); c.shPW.push(0);
+    }
+    renderCache.set(fish, c);
+    return c;
+}
 function drawFish(ctx) {
+        const cache = cacheOf(this);
         let dropAlpha = 1;
 
         if (this.drop) {
@@ -38,13 +70,19 @@ function drawFish(ctx) {
         let segs = this.segments;
         if (this.waveEnv > 0) {
             const NL = this.numSegments - 1;
-            segs = new Array(this.numSegments);
+            if (!cache.wave) {
+                cache.wave = new Array(this.numSegments);
+                for (let i = 0; i < this.numSegments; i++) cache.wave[i] = { x: 0, y: 0 };
+                cache.wnx = new Array(this.numSegments);
+                cache.wny = new Array(this.numSegments);
+            }
+            segs = cache.wave;
             for (let i = 0; i < this.numSegments; i++) {
-                segs[i] = { x: this.segments[i].x, y: this.segments[i].y };
+                segs[i].x = this.segments[i].x; segs[i].y = this.segments[i].y;
             }
             // Compute normals from the **real spine** first, then displace (computing
             // while displacing would pollute the direction of later segments).
-            const wnx = [], wny = [];
+            const wnx = cache.wnx, wny = cache.wny;
             for (let i = 1; i < this.numSegments; i++) {
                 const dx = this.segments[i].x - this.segments[i - 1].x;
                 const dy = this.segments[i].y - this.segments[i - 1].y;
@@ -60,10 +98,12 @@ function drawFish(ctx) {
             }
         }
         // --- Sample the spine by arc length: gives a point plus tangent/normal at any position ---
-        let cum = [0], total = 0;
+        const cum = cache.cum;
+        cum[0] = 0;
+        let total = 0;
         for (let i = 1; i < segs.length; i++) {
             total += Math.hypot(segs[i].x - segs[i - 1].x, segs[i].y - segs[i - 1].y);
-            cum.push(total);
+            cum[i] = total;
         }
         if (total < 2) total = 2;
         const BODY_SPAN = 0.78 * (this.shape ? this.shape.bodyLen : 1);   // Share of the spine used by the body
@@ -97,7 +137,8 @@ function drawFish(ctx) {
         // The previous approach let both sides meet at the same spine point (because
         // W(0)=0), which is always a sharp tip — no profile table can fix that. A
         // round head needs a "face".
-        let N = 32, pts = [];
+        const N = BODY_STEPS, pts = cache.pts;
+        let pi = 0;
         const FRONT = 0.045;                  // Body sides start this far back from the snout
         let nose = at(FRONT * BODY_SPAN);
         let noseW = W(FRONT) * maxHalf;
@@ -106,24 +147,25 @@ function drawFish(ctx) {
         for (let i = 0; i <= N; i++) {        // Left side: snout → tail
             let bw = FRONT + (1 - FRONT) * (i / N);
             let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
-            pts.push([p.x + p.nx * w, p.y + p.ny * w]);
+            const q = pts[pi++]; q[0] = p.x + p.nx * w; q[1] = p.y + p.ny * w;
         }
         for (let i = N; i >= 0; i--) {        // Right side: tail → snout
             let bw = FRONT + (1 - FRONT) * (i / N);
             let p = at(bw * BODY_SPAN), w = W(bw) * maxHalf;
-            pts.push([p.x - p.nx * w, p.y - p.ny * w]);
+            const q = pts[pi++]; q[0] = p.x - p.nx * w; q[1] = p.y - p.ny * w;
         }
         for (let j = 1; j <= 5; j++) {        // Snout half-ellipse: right-front → straight-front → left-front
             let a = -Math.PI / 2 + Math.PI * (j / 6);
             let lat = Math.sin(a) * noseW;
             let fwd = Math.cos(a) * capDepth;
-            pts.push([nose.x + nose.nx * lat - nose.tx * fwd,
-                      nose.y + nose.ny * lat - nose.ty * fwd]);
+            const q = pts[pi++];
+            q[0] = nose.x + nose.nx * lat - nose.tx * fwd;
+            q[1] = nose.y + nose.ny * lat - nose.ty * fwd;
         }
-        function bodyPath() {
-            ctx.beginPath();
-            traceClosedSmooth(ctx, pts);
-        }
+        // One Path2D for the whole frame: the outline used to be re-traced for
+        // every fill/clip/stroke below (six times per fish).
+        const outline = new Path2D();
+        traceClosedSmooth(outline, pts);
 
         // --- Pond-floor shadow ---
         // NOTE: do not use the body outline as the shadow. A hard body-shaped
@@ -146,14 +188,14 @@ function drawFish(ctx) {
         {
             // Sample the profile along the body's arc length: the left/right offset at
             // each point is the body's half-width there.
-            const NSH = 11;
-            const PX = [], PY = [], PNX = [], PNY = [], PW = [];
+            const NSH = SHADOW_STEPS;
+            const PX = cache.shPX, PY = cache.shPY, PNX = cache.shPNX, PNY = cache.shPNY, PW = cache.shPW;
 
             for (let k = 0; k <= NSH; k++) {
                 const bw = FRONT + (1 - FRONT) * (k / NSH);
                 const p = at(bw * BODY_SPAN);
-                PX.push(p.x); PY.push(p.y); PNX.push(p.nx); PNY.push(p.ny);
-                PW.push(W(bw) * maxHalf);
+                PX[k] = p.x; PY[k] = p.y; PNX[k] = p.nx; PNY[k] = p.ny;
+                PW[k] = W(bw) * maxHalf;
             }
             const noseS = at(FRONT * BODY_SPAN);
             const noseW0 = W(FRONT) * maxHalf;
@@ -161,6 +203,12 @@ function drawFish(ctx) {
             // the surface (more diffuse).
             const PADS = [0.8, 4.2, 7.6];
             const AMPS = [0.90, 0.56, 0.28];
+            // The three shadow band alphas depend only on depth.
+            if (cache.shadowKey !== String(this.depth)) {
+                cache.shadowStyles = AMPS.map(a => THEME.fish.shadow + (shBase * a).toFixed(3) + ')');
+                cache.shadowTail = THEME.fish.shadow + (shBase * 0.34).toFixed(3) + ')';
+                cache.shadowKey = String(this.depth);
+            }
             for (let s2 = 0; s2 < 3; s2++) {
                 const pad = PADS[s2] * (1.15 - deep * 0.28);
                 ctx.beginPath();
@@ -182,7 +230,7 @@ function drawFish(ctx) {
                                noseS.y + noseS.ny * Math.sin(a2) * nw - noseS.ty * Math.cos(a2) * cd);
                 }
                 ctx.closePath();
-                ctx.fillStyle = THEME.fish.shadow + (shBase * AMPS[s2]).toFixed(3) + ')';
+                ctx.fillStyle = cache.shadowStyles[s2];
                 ctx.fill();
             }
             // Tail fin: a translucent membrane, shadow very faint. The shape opens from
@@ -196,7 +244,7 @@ function drawFish(ctx) {
             ctx.lineTo(tp2.x + tp2.tx * maxHalf * 1.35 + tp2.nx * pedW * 1.5,
                        tp2.y + tp2.ty * maxHalf * 1.35 + tp2.ny * pedW * 1.5);
             ctx.closePath();
-            ctx.fillStyle = THEME.fish.shadow + (shBase * 0.34).toFixed(3) + ')';
+            ctx.fillStyle = cache.shadowTail;
             ctx.fill();
         }
         ctx.restore();
@@ -209,65 +257,98 @@ function drawFish(ctx) {
         // Depth absorption: water absorbs red first, so **the colour itself must
         // change**. Tinting cyan over the fish is "fog"; pushing the colour toward
         // the water colour is "absorption" — they look completely different.
-        let ab = mixHex(this.color, WATER_TINT, (1 - this.depth) * 0.52);
-        let con = 0.45 + 0.55 * this.depth;      // Deeper = weaker light/dark contrast (distance haze)
-        let bodyGrad = ctx.createLinearGradient(
-            lit.x + lx() * gw, lit.y + ly() * gw,
-            lit.x - lx() * gw, lit.y - ly() * gw);
-        bodyGrad.addColorStop(0.00, shadeColor(ab, 0.34 * con));     // Lit side
-        bodyGrad.addColorStop(0.40, ab);
-        bodyGrad.addColorStop(0.78, shadeColor(ab, -0.14 * con));
-        bodyGrad.addColorStop(1.00, shadeColor(ab, -0.30 * con));    // Shadow side
-        bodyPath();
+        // Colour work is per fish, not per frame: the depth-attenuated stops and
+        // the fin tints change only when the fish changes colour or depth.
+        const paletteKey = this.color + '|' + this.depth;
+        if (!cache.palette || cache.palette.key !== paletteKey) {
+            const ab2 = mixHex(this.color, WATER_TINT, (1 - this.depth) * 0.52);
+            const con2 = 0.45 + 0.55 * this.depth;   // Deeper = weaker light/dark contrast (distance haze)
+            cache.palette = {
+                key: paletteKey,
+                con: con2,
+                stops: [
+                    shadeColor(ab2, 0.34 * con2),     // Lit side
+                    ab2,
+                    shadeColor(ab2, -0.14 * con2),
+                    shadeColor(ab2, -0.30 * con2)     // Shadow side
+                ],
+                finFill: hexRgba(varyHexColor(this.color, 0.55), 0.30),
+                finEdge: hexRgba(varyHexColor(this.color, 0.68), 0.24),
+                tailFill: hexRgba(varyHexColor(this.color, 0.58), 0.50),
+                tailEdge: hexRgba(varyHexColor(this.color, 0.72), 0.38)
+            };
+            cache.bodyGrad = cache.skinGrad = null;      // stops changed
+        }
+        const palette = cache.palette;
+        const con = palette.con;
+        // Gradients live in user space, so a cached one follows the current
+        // transform (adaptive resolution included) and can be reused until the
+        // fish has actually moved far enough for the shift to be visible.
+        let bodyGrad = cache.bodyGrad;
+        if (!bodyGrad
+            || Math.abs(cache.bodyX - lit.x) > 1.5 || Math.abs(cache.bodyY - lit.y) > 1.5
+            || Math.abs(cache.bodyW - gw) > 0.75) {
+            bodyGrad = ctx.createLinearGradient(
+                lit.x + lx() * gw, lit.y + ly() * gw,
+                lit.x - lx() * gw, lit.y - ly() * gw);
+            bodyGrad.addColorStop(0.00, palette.stops[0]);
+            bodyGrad.addColorStop(0.40, palette.stops[1]);
+            bodyGrad.addColorStop(0.78, palette.stops[2]);
+            bodyGrad.addColorStop(1.00, palette.stops[3]);
+            cache.bodyGrad = bodyGrad;
+            cache.bodyX = lit.x; cache.bodyY = lit.y; cache.bodyW = gw;
+        }
         if (this.skinReady && this.skin && this.skin.naturalWidth) {
 
             ctx.save();
-            ctx.clip();                       // bodyPath() just called beginPath, so clip to the body outline
+            ctx.clip(outline);                // Clip to the outline built above
 
             const keepA = ctx.globalAlpha;
             ctx.globalAlpha = 1;
             // Lay the nose colour under the whole silhouette first (so antialiased
             // seams between texture slices do not show the background).
-            bodyPath();
             ctx.fillStyle = this.noseColor || '#ffffff';
-            ctx.fill();
+            ctx.fill(outline);
             // Snout cap and body both use the texture (see the notes in drawSkinOnBody)
             drawSkinOnBody(ctx, at, BODY_SPAN, W, maxHalf, this.skin, nose, noseW, capDepth);
             ctx.globalAlpha = keepA;
             ctx.restore();
 
-            let lg = ctx.createLinearGradient(
-                lit.x + lx() * gw, lit.y + ly() * gw,
-                lit.x - lx() * gw, lit.y - ly() * gw);
-            lg.addColorStop(0.00, 'rgba(255,253,240,' + (0.30 * con).toFixed(3) + ')');
-            lg.addColorStop(0.42, 'rgba(255,253,240,0)');
-            lg.addColorStop(0.80, 'rgba(10,30,28,' + (0.16 * con).toFixed(3) + ')');
-            lg.addColorStop(1.00, 'rgba(10,30,28,' + (0.30 * con).toFixed(3) + ')');
-            bodyPath();
+            let lg = cache.skinGrad;
+            if (!lg
+                || Math.abs(cache.skinX - lit.x) > 1.5 || Math.abs(cache.skinY - lit.y) > 1.5
+                || Math.abs(cache.skinW - gw) > 0.75) {
+                lg = ctx.createLinearGradient(
+                    lit.x + lx() * gw, lit.y + ly() * gw,
+                    lit.x - lx() * gw, lit.y - ly() * gw);
+                lg.addColorStop(0.00, 'rgba(255,253,240,' + (0.30 * con).toFixed(3) + ')');
+                lg.addColorStop(0.42, 'rgba(255,253,240,0)');
+                lg.addColorStop(0.80, 'rgba(10,30,28,' + (0.16 * con).toFixed(3) + ')');
+                lg.addColorStop(1.00, 'rgba(10,30,28,' + (0.30 * con).toFixed(3) + ')');
+                cache.skinGrad = lg;
+                cache.skinX = lit.x; cache.skinY = lit.y; cache.skinW = gw;
+            }
             ctx.fillStyle = lg;
-            ctx.fill();
+            ctx.fill(outline);
             // Deep-water absorption: custom fish must follow the water colour too,
             // otherwise it looks pasted into the pond.
-            bodyPath();
             ctx.globalAlpha = (1 - this.depth) * 0.34;   // Makes up for no longer fading body colour with alpha
             ctx.fillStyle = WATER_TINT;
-            ctx.fill();
+            ctx.fill(outline);
             ctx.globalAlpha = 1;
         } else {
             ctx.fillStyle = bodyGrad;
-            ctx.fill();
+            ctx.fill(outline);
         }
 
         // --- All shading and patterns inside the body are clipped to the outline ---
         ctx.save();
-        bodyPath();
-        ctx.clip();
+        ctx.clip(outline);
 
         // Keep only a thin outline. lineWidth = maxHalf*1.10 used to smear the fish into a grey pancake
-        bodyPath();
         ctx.strokeStyle = THEME.fish.outline;
         ctx.lineWidth = maxHalf * 0.22;
-        ctx.stroke();
+        ctx.stroke(outline);
 
         // Patterns: irregular dorsal patches, not thick colour bars brushed along the
         // spine. On a Kohaku the red patches need white shoulders and a white
@@ -370,11 +451,21 @@ function drawFish(ctx) {
             // Sheen must fade at both ends with one highlight in the middle. A
             // solid equal-width stroke becomes a "white belt".
             let s0 = at(0.06 * BODY_SPAN), s1 = at(0.94 * BODY_SPAN);
-            let sg = ctx.createLinearGradient(s0.x, s0.y, s1.x, s1.y);
-            sg.addColorStop(0.00, THEME.fish.sheen + '0)');
-            sg.addColorStop(0.30, THEME.fish.sheen + (this.sheen * 0.80).toFixed(3) + ')');
-            sg.addColorStop(0.64, THEME.fish.sheen + (this.sheen * 0.92).toFixed(3) + ')');
-            sg.addColorStop(1.00, THEME.fish.sheen + '0)');
+            let sg = cache.sheenGrad;
+            const sheenKey = String(this.sheen);
+            if (!sg || cache.sheenKey !== sheenKey
+                || Math.abs(cache.sheenX0 - s0.x) > 2 || Math.abs(cache.sheenY0 - s0.y) > 2
+                || Math.abs(cache.sheenX1 - s1.x) > 2 || Math.abs(cache.sheenY1 - s1.y) > 2) {
+                sg = ctx.createLinearGradient(s0.x, s0.y, s1.x, s1.y);
+                sg.addColorStop(0.00, THEME.fish.sheen + '0)');
+                sg.addColorStop(0.30, THEME.fish.sheen + (this.sheen * 0.80).toFixed(3) + ')');
+                sg.addColorStop(0.64, THEME.fish.sheen + (this.sheen * 0.92).toFixed(3) + ')');
+                sg.addColorStop(1.00, THEME.fish.sheen + '0)');
+                cache.sheenGrad = sg;
+                cache.sheenKey = sheenKey;
+                cache.sheenX0 = s0.x; cache.sheenY0 = s0.y;
+                cache.sheenX1 = s1.x; cache.sheenY1 = s1.y;
+            }
             ctx.strokeStyle = sg;
             ctx.lineWidth = maxHalf * 0.24;
             ctx.lineCap = 'round';
@@ -430,9 +521,9 @@ function drawFish(ctx) {
             ctx.translate(bx, by);
             ctx.rotate(ang);
             KOI_SHAPE.pectoralFinPath(ctx, fl);
-            ctx.fillStyle = hexRgba(varyHexColor(this.color, 0.55), 0.30);
+            ctx.fillStyle = palette.finFill;
             ctx.fill();
-            ctx.strokeStyle = hexRgba(varyHexColor(this.color, 0.68), 0.24);
+            ctx.strokeStyle = palette.finEdge;
             ctx.lineWidth = 0.9;
             ctx.stroke();
             ctx.restore();
@@ -459,9 +550,9 @@ function drawFish(ctx) {
         // Shape rules live in koishape.js — the editor draws the same fish, so there
         // cannot be two sets of control points.
         KOI_SHAPE.tailFinPath(ctx, tl, pedW);
-        ctx.fillStyle = hexRgba(varyHexColor(this.color, 0.58), 0.50);
+        ctx.fillStyle = palette.tailFill;
         ctx.fill();
-        ctx.strokeStyle = hexRgba(varyHexColor(this.color, 0.72), 0.38);
+        ctx.strokeStyle = palette.tailEdge;
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.strokeStyle = THEME.fish.finEdge;
@@ -499,10 +590,9 @@ function drawFish(ctx) {
         // Water absorbs red first, so fish in deeper water read as bluish-green.
         // Lowering globalAlpha alone is not enough — that looks like a ghost, while
         // a blue-green shift looks like being underwater.
-        bodyPath();
         ctx.globalAlpha = (1 - this.depth) * 0.10;
         ctx.fillStyle = WATER_TINT;
-        ctx.fill();
+        ctx.fill(outline);
 
         ctx.globalAlpha = 1;
         if (this.drop) ctx.restore();          // Undo the scale used for the release animation
