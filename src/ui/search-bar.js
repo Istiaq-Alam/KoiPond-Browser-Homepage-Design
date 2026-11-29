@@ -28,6 +28,105 @@ const ENGINES = [
 const ENGINE_MAP = {};
 ENGINES.forEach(engine => { ENGINE_MAP[engine.id] = engine; });
 
+// Autocomplete sources. These are the undocumented endpoints the engines' own
+// search boxes call: no key, but no CORS headers either, and the extension's
+// Manifest V3 policy forbids loading remote scripts. So the bar picks its road
+// at runtime — fetch with host permissions inside the extension page, JSONP
+// (a <script> tag) on the plain website, which has no such policy.
+//
+// Bing's own osjson endpoint answers 204 to everything now; Yahoo's suggestions
+// come from Bing's index, so Bing uses that source to stay on the engine the
+// user picked. The response shapes differ per engine, hence the parser:
+//   Google  [query, ["suggestion", ...], ...]
+//   Yahoo   { q, r: [{ k: "suggestion" }, ...] }
+//   DDG     [{ phrase: "suggestion" }, ...] (also strings)
+const SUGGEST_LIMIT = 8;
+const SUGGEST_DELAY = 160;
+const SUGGEST_TIMEOUT = 4000;
+
+function suggestLanguage() {
+    const tag = (typeof navigator !== 'undefined' && (navigator.language || '')) || 'en';
+    return tag.split('-')[0] || 'en';
+}
+
+const SUGGEST_SOURCES = {
+    google: {
+        url: query => 'https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl=' +
+            suggestLanguage() + '&q=' + encodeURIComponent(query),
+        parse: payload => (payload && Array.isArray(payload[1]) ? payload[1] : [])
+    },
+    bing: {
+        url: query => 'https://search.yahoo.com/sugg/gossip/gossip-us-ura/?output=sd1&nresults=10&command=' +
+            encodeURIComponent(query),
+        parse: payload => (payload && Array.isArray(payload.r) ? payload.r.map(entry => entry && entry.k) : [])
+    },
+    duckduckgo: {
+        // Fixed callback name: DuckDuckGo ignores any other and answers plain JSON.
+        callbackName: 'autocompleteCallback',
+        url: query => 'https://duckduckgo.com/ac/?type=list&q=' + encodeURIComponent(query),
+        parse: payload => (Array.isArray(payload)
+            ? payload.map(entry => (entry && entry.phrase) || (typeof entry === 'string' ? entry : ''))
+            : [])
+    },
+    yahoo: {
+        url: query => 'https://search.yahoo.com/sugg/gossip/gossip-us-ura/?output=sd1&nresults=10&command=' +
+            encodeURIComponent(query),
+        parse: payload => (payload && Array.isArray(payload.r) ? payload.r.map(entry => entry && entry.k) : [])
+    }
+};
+
+function isExtensionPage() {
+    return typeof location !== 'undefined' &&
+        /^(chrome|moz|ms-browser|safari-web)-extension:$/.test(location.protocol);
+}
+
+const CAN_FETCH_SUGGESTIONS = isExtensionPage();
+
+let jsonpSeq = 0;
+
+/** Load a JSONP suggestion feed; returns a handle whose cancel() drops it. */
+function openJsonp(url, callbackName, onResult) {
+    if (typeof document === 'undefined') return { cancel: () => {} };
+    const name = callbackName || '__koiSuggest' + (++jsonpSeq);
+    const script = document.createElement('script');
+    let finished = false;
+    let timer = 0;
+
+    function teardown() {
+        window.clearTimeout(timer);
+        script.remove();
+        try { delete window[name]; } catch (error) { window[name] = undefined; }
+    }
+    function finish(payload) {
+        if (finished) return;
+        finished = true;
+        teardown();
+        onResult(payload);
+    }
+
+    window[name] = payload => finish(payload);
+    timer = window.setTimeout(() => finish(null), SUGGEST_TIMEOUT);
+    script.onerror = () => finish(null);
+    script.async = true;
+    script.src = url + '&callback=' + encodeURIComponent(name);
+    document.head.appendChild(script);
+    return { cancel: () => { if (!finished) { finished = true; teardown(); } } };
+}
+
+async function fetchSuggestions(source, query, signal) {
+    const response = await fetch(source.url(query), {
+        signal,
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        headers: { Accept: 'application/json, text/javascript;q=0.9, */*;q=0.8' }
+    });
+    if (!response.ok) return [];
+    const body = await response.text();
+    // A 1-byte or blank body (the engines do this for some inputs) is not JSON.
+    if (!body.trim()) return [];
+    return source.parse(JSON.parse(body));
+}
+
 const CSS = `
 #koi-search {
     /* Position belongs to #koi-top-stack, which also holds the greeting above it;
@@ -186,6 +285,80 @@ const CSS = `
 }
 .koi-engine-choice svg { width: 22px; height: 22px; display: block; }
 
+/* Suggestions: the same liquid glass as the bar — lit crown, clear body, dark
+   water at the base — so the dropdown reads as the bar's own surface. */
+#koi-search-suggest {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    right: 0;
+    z-index: 3;
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    max-height: min(46vh, 372px);
+    padding: 6px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 22px;
+    background:
+        radial-gradient(130% 160% at 10% -40%, rgba(255,255,255,0.34), rgba(255,255,255,0) 58%),
+        linear-gradient(145deg, rgba(235,250,241,0.16), rgba(7,32,33,0.30)),
+        rgba(18,58,55,0.54);
+    box-shadow:
+        0 16px 38px rgba(0,14,15,0.34),
+        inset 0 1px 0 rgba(255,255,255,0.44),
+        inset 0 -1px 0 rgba(0,0,0,0.18);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    animation: koi-suggest-in 0.16s ease-out;
+}
+#koi-search-suggest.open { display: flex; }
+#koi-search-suggest::-webkit-scrollbar { width: 8px; }
+#koi-search-suggest::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(255,255,255,0.20);
+}
+@keyframes koi-suggest-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.koi-suggest-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--koi-ink, #f1efdf);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.koi-suggest-item:hover,
+.koi-suggest-item[aria-selected="true"] {
+    border-color: rgba(216,135,150,0.40);
+    background: linear-gradient(180deg, rgba(216,135,150,0.26), rgba(216,135,150,0.14));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.20);
+}
+.koi-suggest-icon { flex: none; display: flex; opacity: 0.58; }
+.koi-suggest-icon svg { width: 15px; height: 15px; display: block; }
+.koi-suggest-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.22);
+}
+.koi-suggest-match { font-weight: 600; color: #ffffff; }
+
 @media (max-width: 600px) {
     #koi-search { height: 48px; padding: 4px; border-radius: 24px; }
     #koi-search-engine-toggle { height: 40px; min-width: 44px; padding: 0 5px; }
@@ -194,6 +367,8 @@ const CSS = `
     #koi-search-submit { width: 38px; height: 38px; }
     #koi-search-submit svg { width: 18px; height: 18px; }
     #koi-search-engine-menu { top: calc(100% + 8px); }
+    #koi-search-suggest { top: calc(100% + 8px); padding: 5px; border-radius: 20px; }
+    .koi-suggest-item { padding: 8px 10px; font-size: 15px; }
 }
 @media (max-width: 380px) {
     #koi-search-input { font-size: 14px; }
@@ -208,10 +383,12 @@ const CSS = `
     #koi-search-engine-toggle { height: 34px; min-width: 42px; }
     #koi-search-submit { width: 34px; height: 34px; }
     #koi-search-submit svg { width: 17px; height: 17px; }
+    #koi-search-suggest { max-height: 38vh; }
 }
 @media (prefers-reduced-motion: reduce) {
     #koi-search, #koi-search-engine-toggle, .koi-search-caret,
-    #koi-search-submit, .koi-engine-choice { transition: none; }
+    #koi-search-submit, .koi-engine-choice, .koi-suggest-item { transition: none; }
+    #koi-search-suggest { animation: none; }
 }
 `;
 
