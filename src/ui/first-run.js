@@ -27,9 +27,10 @@
  * those are things someone does on purpose.
  *
  * ── The look ──
- * Not the flat panel's glass: the *search bar's*. Same border, same layered
- * gradients, same inset highlight and saturate, so the modal reads as one more
- * piece of liquid glass floating on the pond rather than a dialog box.
+ * The search bar's glass, but a deeper pour: same layered gradient, inset
+ * highlight and saturate, darkened enough that small text keeps its contrast
+ * over bright noon water. The header is a badge rather than a line of tinted
+ * 11px caps floating on the glass, which is what used to wash out.
  *
  * ── The transition ──
  * Opening: the card drops from above the centre line into place and its contents
@@ -109,19 +110,21 @@ const CSS = `
     max-width: 100%;
     box-sizing: border-box;
     padding: 28px 26px 22px;
-    border: 1px solid rgba(255, 255, 255, 0.36);
+    border: 1px solid rgba(255, 255, 255, 0.30);
     border-radius: 28px;
+    /* Deeper than the search bar's glass on purpose: the card floats over water
+     * that can be bright at noon, and sheer glass let the header sink into it.
+     * The light still comes from the top-left, so it reads as the same material. */
     background:
-        radial-gradient(120% 150% at 14% -36%, rgba(255,255,255,0.44), rgba(255,255,255,0) 56%),
-        linear-gradient(115deg, rgba(235,250,241,0.20), rgba(232,244,236,0.06) 44%, rgba(7,32,33,0.26)),
-        rgba(20,62,58,0.20);
+        radial-gradient(120% 140% at 12% -30%, rgba(255,255,255,0.20), rgba(255,255,255,0) 54%),
+        linear-gradient(168deg, rgba(30, 80, 73, 0.76), rgba(11, 40, 39, 0.86) 58%, rgba(6, 24, 25, 0.90));
     box-shadow:
-        0 30px 70px rgba(0, 14, 15, 0.44),
-        0 4px 14px rgba(0, 14, 15, 0.22),
-        0 0 0 1px rgba(255, 255, 255, 0.07),
-        inset 0 1px 0 rgba(255, 255, 255, 0.52),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.20),
-        inset 0 34px 64px -44px rgba(255, 255, 255, 0.34);
+        0 30px 70px rgba(0, 14, 15, 0.50),
+        0 4px 14px rgba(0, 14, 15, 0.26),
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.36),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.26),
+        inset 0 34px 64px -44px rgba(255, 255, 255, 0.22);
     -webkit-backdrop-filter: blur(16px) saturate(132%);
     backdrop-filter: blur(16px) saturate(132%);
     color: var(--koi-ink, #f1efdf);
@@ -156,7 +159,9 @@ const CSS = `
         repeating-radial-gradient(circle at 52% 48%, rgba(198, 246, 240, 0.14) 0 2px, rgba(198, 246, 240, 0) 2px 19px);
     background-size: 124px 98px, 168px 142px, 238px 196px;
     mix-blend-mode: screen;
-    opacity: 0.5;
+    /* Faint: over a deep card the caustics are texture, not a wash over the
+     * header. Screen-blending them at full strength was half the blur. */
+    opacity: 0.26;
     filter: blur(0.4px);
     animation: koi-welcome-caustic 22s ease-in-out infinite;
     will-change: transform;
@@ -200,27 +205,46 @@ const CSS = `
 }
 
 #koi-welcome .eyebrow {
-    display: block;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.16em;
+    /* A badge, not a floating line: its own darker chip gives the tinted caps a
+     * floor to sit on, so they stay readable whatever the pond is doing behind. */
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px 4px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 999px;
+    background: rgba(6, 26, 27, 0.46);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    line-height: 1.5;
     text-transform: uppercase;
-    color: var(--koi-accent, #d88796);
+    color: #f4c4cd;
+    white-space: nowrap;
+}
+#koi-welcome .eyebrow::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--koi-accent, #d88796);
+    box-shadow: 0 0 8px rgba(216, 135, 150, 0.75);
 }
 #koi-welcome h2 {
-    margin: 8px 0 0;
-    font-size: 22px;
-    line-height: 1.25;
+    margin: 14px 0 0;
+    font-size: 23px;
+    line-height: 1.24;
     font-weight: 600;
-    letter-spacing: 0;
-    color: #f7fbf7;
-    text-shadow: 0 1px 12px rgba(0, 14, 15, 0.28);
+    letter-spacing: -0.005em;
+    color: #f9fbf6;
+    text-shadow: 0 1px 2px rgba(0, 12, 13, 0.38), 0 10px 26px rgba(0, 12, 13, 0.35);
 }
 #koi-welcome .sub {
-    margin: 8px 0 18px;
+    margin: 9px 0 20px;
     font-size: 13.5px;
-    line-height: 1.45;
-    color: rgba(236, 246, 239, 0.78);
+    line-height: 1.5;
+    color: rgba(226, 238, 230, 0.84);
 }
 
 #koi-welcome-input {
@@ -242,7 +266,7 @@ const CSS = `
     color-scheme: dark;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
-#koi-welcome-input::placeholder { color: rgba(236, 246, 239, 0.50); opacity: 1; }
+#koi-welcome-input::placeholder { color: rgba(228, 240, 232, 0.58); opacity: 1; }
 #koi-welcome-input:focus {
     border-color: rgba(231, 238, 220, 0.58);
     box-shadow:
@@ -276,7 +300,7 @@ const CSS = `
     border: 0;
     border-radius: 16px;
     background: transparent;
-    color: rgba(236, 246, 239, 0.62);
+    color: rgba(230, 242, 234, 0.72);
     font: inherit;
     font-size: 13px;
     cursor: pointer;
