@@ -132,6 +132,11 @@ const CSS = `
     /* Position belongs to #koi-top-stack, which also holds the greeting above it;
        the form only owns its own size, so the two cannot drift apart. */
     position: relative;
+    /* The backdrop-filter below makes this form its own stacking context, so
+       the suggestion panel's z-index only counts *inside* the bar. The shortcuts
+       dock sits after it in the column and would paint over the open panel;
+       raising the bar keeps its dropdown above the dock. */
+    z-index: 5;
     width: 100%;
     height: 56px;
     display: flex;
