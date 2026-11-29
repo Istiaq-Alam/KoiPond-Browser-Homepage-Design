@@ -97,7 +97,7 @@ setTimeout(function () {
     for (var i = 0; i < d.length; i += 4 * 991) { n++; if (d[i] + d[i+1] + d[i+2] > 30) bright++; }
     out.brightPct = Math.round(100 * bright / n);
   } catch (e) { out.paintErr = String(e); }
-  out.fish = app ? app.kois.length : -1; out.tier = app ? app.profile.tier : '';
+  var st = app && app.inspect(); out.fish = st ? st.kois.length : -1; out.tier = st ? st.profile.tier : '';
   window.__koiSettingsPanel.open();
   var input = null;
   document.querySelectorAll('#koi-settings-panel .row').forEach(function (row) {
@@ -106,7 +106,7 @@ setTimeout(function () {
   });
   out.hasField = !!input;
   if (input) { input.value = '0.6'; input.dispatchEvent(new Event('input', { bubbles: true })); }
-  out.floorAfter = app ? app.config.qualityFloor : '';
+  out.floorAfter = st ? st.config.qualityFloor : '';
   setTimeout(function () {
     out.canvas1 = c.width + 'x' + c.height;
     var pre = document.createElement('pre');
