@@ -15,12 +15,52 @@ import { LAYERS } from '../core/layers.js';
  * The built-in layers' content and order match the first version line for line
  * (floor → food → creatures → surface → light → far tint → ripples).
  */
-export function createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment }) {
+export function createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment, profile }) {
     const ctx = canvas.getContext('2d');
     const underCanvas = document.createElement('canvas');
     const uctx = underCanvas.getContext('2d');
     const margin = 56;
     let pondScene, farGradient;
+    // ---- Adaptive resolution ----
+    // The canvas is pure fill rate: every frame clears, draws an opaque pond
+    // image, sixteen water strips, a full-screen caustic pass and a tint. At a
+    // 2x device pixel ratio that is ~5M pixels per pass, which is what made
+    // weaker machines stutter. There is no visual detail an extra pixel buys on
+    // a decorative pond, so the backing store scales with measured frame pace
+    // instead of always holding ratio 2.
+    // Bounds come from the device profile (core/device-profile.js): a weak
+    // device starts below full resolution and is allowed a lower floor.
+    const dprCap = profile ? profile.dprCap : 2;
+    const QUALITY_MIN = profile ? profile.minQuality : 0.55;
+    let quality = profile ? profile.quality : 1;   // 1 = full capped device pixel ratio
+    let lastDrawAt = 0, lastTuneAt = 0, periodEma = 0;
+    function applyCanvasSize() {
+        const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
+        canvas.width = Math.max(1, Math.round(viewport.width * dpr * quality));
+        canvas.height = Math.max(1, Math.round(viewport.height * dpr * quality));
+        ctx.setTransform(dpr * quality, 0, 0, dpr * quality, 0, 0);
+    }
+    function tuneQuality(now) {
+        // Frame period, not draw() duration: when the GPU is the bottleneck the
+        // js-side draw returns quickly and only rAF pacing shows the stutter.
+        if (lastDrawAt) periodEma = periodEma ? periodEma * 0.85 + (now - lastDrawAt) * 0.15 : now - lastDrawAt;
+        lastDrawAt = now;
+        if (now - lastTuneAt < 600) return;
+        lastTuneAt = now;
+        // A frame cap — pushed by the host (Wallpaper Engine) or by the device
+        // profile — makes a long period intentional, so the target is that
+        // cap's period when there is one. Same expression as app.js, or a
+        // 30 fps device would be judged slow at 33 ms and downscale forever.
+        const cap = config.fps || (profile && profile.fpsCap) || 0;
+        const target = cap > 0 ? 1000 / cap : 1000 / 60;
+        if (periodEma > target * 1.6 && quality > QUALITY_MIN) {
+            quality = Math.max(QUALITY_MIN, quality * 0.8);
+            applyCanvasSize();
+        } else if (periodEma < target * 1.05 && quality < 1) {
+            quality = Math.min(1, quality * 1.08);   // Creep back up, so a hitch does not stick
+            applyCanvasSize();
+        }
+    }
     const drawOrder = [];
     const background = createBackground({ viewport, invalidate() {
         if (viewport.width && viewport.height) pondScene = background.buildPond(viewport.width + margin * 2, viewport.height);
@@ -30,10 +70,7 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
     function resize() {
         viewport.width = window.innerWidth;
         viewport.height = window.innerHeight;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = viewport.width * dpr;
-        canvas.height = viewport.height * dpr;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        applyCanvasSize();
         underCanvas.width = viewport.width + margin * 2;
         underCanvas.height = viewport.height;
         pondScene = background.buildPond(underCanvas.width, viewport.height);
@@ -93,7 +130,11 @@ export function createRenderer({ canvas, viewport, config, time, kois, foods, ri
     return {
         draw() {
             const { width, height } = viewport;
-            ctx.clearRect(0, 0, width, height);
+            tuneQuality(performance.now());
+            // The floor layer covers the whole canvas with an opaque image, so
+            // clearing first is a wasted full-screen pass — only the frames
+            // before that image exists need it.
+            if (!pondScene) ctx.clearRect(0, 0, width, height);
             ctx.lineCap = ctx.lineJoin = 'round';
             uctx.setTransform(1, 0, 0, 1, margin, 0);
             uctx.clearRect(-margin, 0, underCanvas.width, underCanvas.height);

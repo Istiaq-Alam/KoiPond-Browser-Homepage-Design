@@ -626,6 +626,44 @@
     };
   }
 
+  // src/core/device-profile.js
+  function createDeviceProfile(win = window) {
+    const nav = win.navigator || {};
+    const connection = nav.connection || {};
+    const dpr = win.devicePixelRatio || 1;
+    const memory = Number(nav.deviceMemory) || 0;
+    const cores = Number(nav.hardwareConcurrency) || 0;
+    const saveData = !!connection.saveData;
+    const slowNetwork = /^(slow-)?2g$/.test(String(connection.effectiveType || ""));
+    const coarse = !!(win.matchMedia && win.matchMedia("(pointer: coarse)").matches);
+    const compact = Math.min(win.innerWidth || 1920, win.innerHeight || 1080) < 720;
+    let score = 3;
+    if (memory && memory <= 2) score -= 2;
+    else if (memory && memory <= 4) score -= 1;
+    if (cores && cores <= 2) score -= 2;
+    else if (cores && cores <= 4) score -= 1;
+    if (saveData || slowNetwork) score -= 2;
+    if (dpr >= 2.5) score -= 1;
+    if (coarse) score -= 1;
+    if (compact) score -= 1;
+    const tier = score >= 3 ? "high" : score >= 1 ? "mid" : "low";
+    const tiers = {
+      high: { dprCap: 2, quality: 1, minQuality: 0.6, fpsCap: 0 },
+      mid: { dprCap: 1.75, quality: 1, minQuality: 0.5, fpsCap: 0 },
+      // A pond is ambient, so it does not need every refresh. 30 is chosen
+      // deliberately: the loop drops whole frames, so a cap between 30 and 60
+      // on a 60 Hz panel would still land on 30 — better to say so. 0 means
+      // "run at the monitor's rate".
+      low: { dprCap: 1.25, quality: 0.8, minQuality: 0.5, fpsCap: 30 }
+    };
+    return {
+      tier,
+      score,
+      signals: { memory, cores, dpr, saveData, slowNetwork, coarse, compact },
+      ...tiers[tier]
+    };
+  }
+
   // src/core/feature-registry.js
   function createFeatureRegistry({ context, layers, input }) {
     const features = /* @__PURE__ */ new Map();
@@ -1983,12 +2021,37 @@
   }
 
   // src/render/renderer.js
-  function createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment }) {
+  function createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment, profile }) {
     const ctx = canvas.getContext("2d");
     const underCanvas = document.createElement("canvas");
     const uctx = underCanvas.getContext("2d");
     const margin = 56;
     let pondScene, farGradient;
+    const dprCap = profile ? profile.dprCap : 2;
+    const QUALITY_MIN = profile ? profile.minQuality : 0.55;
+    let quality = profile ? profile.quality : 1;
+    let lastDrawAt = 0, lastTuneAt = 0, periodEma = 0;
+    function applyCanvasSize() {
+      const dpr = Math.min(dprCap, window.devicePixelRatio || 1);
+      canvas.width = Math.max(1, Math.round(viewport.width * dpr * quality));
+      canvas.height = Math.max(1, Math.round(viewport.height * dpr * quality));
+      ctx.setTransform(dpr * quality, 0, 0, dpr * quality, 0, 0);
+    }
+    function tuneQuality(now) {
+      if (lastDrawAt) periodEma = periodEma ? periodEma * 0.85 + (now - lastDrawAt) * 0.15 : now - lastDrawAt;
+      lastDrawAt = now;
+      if (now - lastTuneAt < 600) return;
+      lastTuneAt = now;
+      const cap = config.fps || profile && profile.fpsCap || 0;
+      const target = cap > 0 ? 1e3 / cap : 1e3 / 60;
+      if (periodEma > target * 1.6 && quality > QUALITY_MIN) {
+        quality = Math.max(QUALITY_MIN, quality * 0.8);
+        applyCanvasSize();
+      } else if (periodEma < target * 1.05 && quality < 1) {
+        quality = Math.min(1, quality * 1.08);
+        applyCanvasSize();
+      }
+    }
     const drawOrder = [];
     const background = createBackground({ viewport, invalidate() {
       if (viewport.width && viewport.height) pondScene = background.buildPond(viewport.width + margin * 2, viewport.height);
@@ -1998,10 +2061,7 @@
     function resize() {
       viewport.width = window.innerWidth;
       viewport.height = window.innerHeight;
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = viewport.width * dpr;
-      canvas.height = viewport.height * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      applyCanvasSize();
       underCanvas.width = viewport.width + margin * 2;
       underCanvas.height = viewport.height;
       pondScene = background.buildPond(underCanvas.width, viewport.height);
@@ -2053,7 +2113,8 @@
     return {
       draw() {
         const { width, height } = viewport;
-        ctx.clearRect(0, 0, width, height);
+        tuneQuality(performance.now());
+        if (!pondScene) ctx.clearRect(0, 0, width, height);
         ctx.lineCap = ctx.lineJoin = "round";
         uctx.setTransform(1, 0, 0, 1, margin, 0);
         uctx.clearRect(-margin, 0, underCanvas.width, underCanvas.height);
@@ -6690,6 +6751,7 @@ html.${OFF_CLASS} body > :not(#koi-extension-off) { display: none !important; }
   function createPondApp(canvas) {
     var _a, _b;
     const config = createSettings();
+    const profile = createDeviceProfile();
     const types = createFishTypes();
     const viewport = { width: innerWidth, height: innerHeight };
     const time = { elapsed: 0 };
@@ -6759,11 +6821,13 @@ html.${OFF_CLASS} body > :not(#koi-extension-off) { display: none !important; }
       // then retracts like a ripple and leaves the pond with a named greeting.
       createFirstRun({ config })
     ];
-    const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment });
+    const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment, profile });
     const loop = createLoop({
       paused: () => !!window.__koiPaused,
-      fpsLimit: () => config.fps,
-      // Frame cap pushed by the host (WE), 0 = unlimited
+      // Frame cap pushed by the host (WE) wins (0 = unlimited); on hardware
+      // the profile called weak, fall back to its cap instead of running flat
+      // out at the monitor's refresh rate.
+      fpsLimit: () => config.fps || profile.fpsCap,
       update(dt) {
         time.elapsed += dt;
         simulation.update(dt);
@@ -6808,6 +6872,7 @@ html.${OFF_CLASS} body > :not(#koi-extension-off) { display: none !important; }
         kois,
         foods,
         ripples: ripples.ripples,
+        profile,
         Koi: creatures.exports("koi-fish").Koi,
         router,
         schoolSystem,

@@ -169,8 +169,9 @@ what you typed if that request fails.
 - **Greeting** — a heading above the search bar that greets you by name and
   changes with the time of day. Set the name under **Your Name** in settings.
 - **Web search** — a liquid-glass bar at the top centre with a vertical
-  logo-only picker for Google, Bing, DuckDuckGo and Yahoo. The choice is
-  remembered between visits.
+  logo-only picker for Google, Bing, DuckDuckGo and Yahoo. Typing shows live
+  suggestions from the chosen engine in a glass dropdown over the dock. The
+  choice is remembered between visits.
 - **Shortcuts** — a compact glass dock under the search bar with icon-only links
   (YouTube, Gmail, Drive, Gemini, Google Meet by default). Add your own with the
   `+` tile, drag tiles to reorder them, and custom links use a favicon lookup
@@ -178,6 +179,11 @@ what you typed if that request fails.
   shows up to six sites from the last week of browsing history, using each
   site's cached browser favicon; sites already in the shortcuts are skipped. The
   plain page hides that row because browsers do not expose history to websites.
+- **Runs on the device it is on** — on first paint the page reads what it can
+  about the machine (memory, cores, pixel density, pointer, data saver) and
+  picks a render resolution and frame cap to match, then keeps measuring frame
+  pace and adjusts resolution up or down while you use it. The pond itself
+  never changes — same fish, same weather, same effects.
 - **In-page settings** — a gear in the bottom-left opens controls for fish count,
   size, speed, night dimming, caustics, weather and more. The extension toolbar
   icon opens the same customizer, and the Options page links to it. Values are

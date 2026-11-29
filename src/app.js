@@ -15,6 +15,7 @@ import { createSettings } from './core/settings.js';
 import { createLoop } from './core/loop.js';
 import { createLayerSet } from './core/layers.js';
 import { createEnvironment } from './core/environment.js';
+import { createDeviceProfile } from './core/device-profile.js';
 import { createFeatureRegistry } from './core/feature-registry.js';
 import { createCreatureRegistry } from './pond/creature-registry.js';
 import { createPopulation } from './pond/population.js';
@@ -44,6 +45,9 @@ installExtensionSwitch();
 
 export function createPondApp(canvas) {
     const config = createSettings();
+    // Detect the device once, before anything is drawn: the renderer takes its
+    // resolution bounds from this, and the loop its frame cap.
+    const profile = createDeviceProfile();
     const types = createFishTypes();
     const viewport = { width: innerWidth, height: innerHeight };
     const time = { elapsed: 0 };
@@ -101,10 +105,13 @@ export function createPondApp(canvas) {
         // then retracts like a ripple and leaves the pond with a named greeting.
         createFirstRun({ config })
     ];
-    const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment });
+    const renderer = createRenderer({ canvas, viewport, config, time, kois, foods, ripples, layers, environment, profile });
     const loop = createLoop({
         paused: () => !!window.__koiPaused,
-        fpsLimit: () => config.fps,              // Frame cap pushed by the host (WE), 0 = unlimited
+        // Frame cap pushed by the host (WE) wins (0 = unlimited); on hardware
+        // the profile called weak, fall back to its cap instead of running flat
+        // out at the monitor's refresh rate.
+        fpsLimit: () => config.fps || profile.fpsCap,
         update(dt) {
             time.elapsed += dt;
             simulation.update(dt);
@@ -133,7 +140,7 @@ export function createPondApp(canvas) {
             router.dispose(); cleanup.forEach(fn => fn());
         },
         inspect: () => ({
-            config, viewport, time, kois, foods, ripples: ripples.ripples,
+            config, viewport, time, kois, foods, ripples: ripples.ripples, profile,
             Koi: creatures.exports('koi-fish').Koi, router, schoolSystem, types,
             creatures, features, layers, population, environment,
             counts: population.counts()
