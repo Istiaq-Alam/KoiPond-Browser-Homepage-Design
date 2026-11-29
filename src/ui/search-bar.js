@@ -64,9 +64,12 @@ const SUGGEST_SOURCES = {
         // Fixed callback name: DuckDuckGo ignores any other and answers plain JSON.
         callbackName: 'autocompleteCallback',
         url: query => 'https://duckduckgo.com/ac/?type=list&q=' + encodeURIComponent(query),
-        parse: payload => (Array.isArray(payload)
-            ? payload.map(entry => (entry && entry.phrase) || (typeof entry === 'string' ? entry : ''))
-            : [])
+        // type=list answers OpenSearch shape; without it DDG sends [{ phrase }].
+        parse: payload => {
+            if (!Array.isArray(payload)) return [];
+            if (Array.isArray(payload[1])) return payload[1];
+            return payload.map(entry => (entry && entry.phrase) || (typeof entry === 'string' ? entry : ''));
+        }
     },
     yahoo: {
         url: query => 'https://search.yahoo.com/sugg/gossip/gossip-us-ura/?output=sd1&nresults=10&command=' +
@@ -304,8 +307,9 @@ const CSS = `
     max-height: min(46vh, 372px);
     padding: 6px;
     box-sizing: border-box;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    /* The row area scrolls, not the panel, so the attribution line below stays
+       visible however long the list gets. */
+    overflow: hidden;
     border: 1px solid rgba(255,255,255,0.28);
     border-radius: 22px;
     background:
@@ -321,10 +325,33 @@ const CSS = `
     animation: koi-suggest-in 0.16s ease-out;
 }
 #koi-search-suggest.open { display: flex; }
-#koi-search-suggest::-webkit-scrollbar { width: 8px; }
-#koi-search-suggest::-webkit-scrollbar-thumb {
+#koi-search-suggest-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#koi-search-suggest-list::-webkit-scrollbar { width: 8px; }
+#koi-search-suggest-list::-webkit-scrollbar-thumb {
     border-radius: 8px;
     background: rgba(255,255,255,0.20);
+}
+/* Attribution, not a choice: a quiet hairline the glass fades into. */
+.koi-suggest-source {
+    flex: none;
+    margin-top: 2px;
+    padding: 7px 12px 3px;
+    border-top: 1px solid rgba(255,255,255,0.12);
+    color: rgba(236,246,239,0.54);
+    font-size: 11px;
+    letter-spacing: 0.015em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.18);
 }
 @keyframes koi-suggest-in {
     from { opacity: 0; transform: translateY(-4px); }
@@ -468,7 +495,7 @@ export function createSearchBar({ config }) {
     input.setAttribute('enterkeyhint', 'search');
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
-    input.setAttribute('aria-controls', 'koi-search-suggest');
+    input.setAttribute('aria-controls', 'koi-search-suggest-list');
     input.setAttribute('aria-expanded', 'false');
 
     const submit = document.createElement('button');
@@ -488,9 +515,22 @@ export function createSearchBar({ config }) {
     // selected engine's own autocomplete endpoint; nothing is cached or kept.
     const suggest = document.createElement('div');
     suggest.id = 'koi-search-suggest';
-    suggest.setAttribute('role', 'listbox');
-    suggest.setAttribute('aria-label', 'Search suggestions');
     form.appendChild(suggest);
+
+    // Rows scroll on their own so the attribution line stays pinned at the
+    // bottom of the glass instead of scrolling away with them.
+    const suggestList = document.createElement('div');
+    suggestList.id = 'koi-search-suggest-list';
+    suggestList.setAttribute('role', 'listbox');
+    suggestList.setAttribute('aria-label', 'Search suggestions');
+    suggest.appendChild(suggestList);
+
+    // Attribution sits outside the listbox: it is context, not a choice, so it
+    // is hidden from the combobox's options.
+    const suggestSource = document.createElement('div');
+    suggestSource.className = 'koi-suggest-source';
+    suggestSource.setAttribute('aria-hidden', 'true');
+    suggest.appendChild(suggestSource);
 
     const suggestState = {
         items: [],
@@ -516,7 +556,7 @@ export function createSearchBar({ config }) {
         suggestState.items = [];
         suggestState.active = -1;
         suggest.classList.remove('open');
-        suggest.textContent = '';
+        suggestList.textContent = '';
         input.setAttribute('aria-expanded', 'false');
         input.removeAttribute('aria-activedescendant');
     }
@@ -533,7 +573,7 @@ export function createSearchBar({ config }) {
     }
 
     function setActiveSuggestion(index) {
-        const rows = suggest.children;
+        const rows = suggestList.children;
         suggestState.active = index;
         Array.prototype.forEach.call(rows, (row, position) => {
             row.setAttribute('aria-selected', String(position === index));
@@ -545,15 +585,15 @@ export function createSearchBar({ config }) {
         const row = rows[index];
         input.setAttribute('aria-activedescendant', row.id);
         // Keyboard selection should not scroll rows out of the glass.
-        if (row.offsetTop < suggest.scrollTop) {
-            suggest.scrollTop = row.offsetTop - 6;
-        } else if (row.offsetTop + row.offsetHeight > suggest.scrollTop + suggest.clientHeight) {
-            suggest.scrollTop = row.offsetTop + row.offsetHeight - suggest.clientHeight + 6;
+        if (row.offsetTop < suggestList.scrollTop) {
+            suggestList.scrollTop = row.offsetTop - 6;
+        } else if (row.offsetTop + row.offsetHeight > suggestList.scrollTop + suggestList.clientHeight) {
+            suggestList.scrollTop = row.offsetTop + row.offsetHeight - suggestList.clientHeight + 6;
         }
     }
 
     function renderSuggest(query, items) {
-        suggest.textContent = '';
+        suggestList.textContent = '';
         suggestState.items = items;
         suggestState.active = -1;
         if (!items.length) { closeSuggest(); return; }
@@ -595,10 +635,12 @@ export function createSearchBar({ config }) {
                 input.value = text;
                 runSearch(text);
             });
-            suggest.appendChild(row);
+            suggestList.appendChild(row);
         });
 
-        suggest.scrollTop = 0;
+        const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
+        suggestSource.textContent = 'Suggestions from ' + engine.name;
+        suggestList.scrollTop = 0;
         suggest.classList.add('open');
         input.setAttribute('aria-expanded', 'true');
     }
@@ -664,7 +706,7 @@ export function createSearchBar({ config }) {
     });
 
     input.addEventListener('keydown', event => {
-        const count = suggest.children.length;
+        const count = suggestList.children.length;
         if (event.key === 'ArrowDown') {
             if (!count) { scheduleSuggest(); return; }
             event.preventDefault();

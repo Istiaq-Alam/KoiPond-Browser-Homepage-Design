@@ -149,8 +149,10 @@ koi, and they scatter when you come too close.
 
 Everything (scripts, pond art, light texture, baked leaf/petal sprites and the
 pre-compiled bundle) is included, so the page works offline. The only optional
-network requests are favicon lookups for custom shortcuts and the extension's
-recent row.
+network requests are favicon lookups for custom shortcuts, the extension's
+recent row, and the search bar's suggestions — the text you are typing is sent
+to the selected engine's own autocomplete endpoint, and the bar searches exactly
+what you typed if that request fails.
 
 ## Features
 
