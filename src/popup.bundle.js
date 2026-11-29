@@ -55,6 +55,11 @@
     // Frame-rate cap (0 = unlimited). Pushed by the host: WE sends it through
     // applyGeneralProperties({fps}); see core/loop.js and platform/properties.js.
     fps: 0,
+    // Lowest fraction of full resolution the adaptive renderer may drop to
+    // (0.2–1, 0 = use the device profile's own floor). The renderer measures
+    // frame pace and trades sharpness for speed down to this bound, so lowering
+    // it is how a slow machine gets a smoother pond at the cost of some blur.
+    qualityFloor: 0,
     // Night dimming multiplier (0–1.3, 1.0 = the current look). "Too dark at
     // night" is the biggest taste disagreement around this feature, so it gets
     // its own fine-grained control.
@@ -137,6 +142,9 @@
     { key: "enableCaustics", type: "bool", label: "Enable Light Caustics" },
     { key: "enableFeeding", type: "bool", label: "Enable Feeding on Click" },
     { key: "shyFish", type: "bool", label: "Fish Avoid Cursor (Shy)" },
+    // 0 = the floor the device profile picked; anything above it is a promise
+    // "never get blurrier than this", so dragging left buys speed, right sharpness.
+    { key: "qualityFloor", type: "range", label: "Quality Floor (0 = device auto)", min: 0, max: 1, step: 0.05 },
     { key: "fishCount", type: "range", label: "Number of Koi", min: 10, max: 200, step: 1 },
     { key: "fishSize", type: "range", label: "Fish Size Multiplier", min: 0.5, max: 3, step: 0.01 },
     { key: "fishSpeed", type: "range", label: "Fish Speed Multiplier", min: 0.5, max: 3, step: 0.01 },
