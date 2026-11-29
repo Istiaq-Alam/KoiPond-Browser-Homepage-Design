@@ -461,6 +461,10 @@ export function createSearchBar({ config }) {
     input.spellcheck = false;
     input.setAttribute('aria-label', 'Search the web');
     input.setAttribute('enterkeyhint', 'search');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', 'koi-search-suggest');
+    input.setAttribute('aria-expanded', 'false');
 
     const submit = document.createElement('button');
     submit.id = 'koi-search-submit';
@@ -473,6 +477,223 @@ export function createSearchBar({ config }) {
     form.appendChild(divider);
     form.appendChild(input);
     form.appendChild(submit);
+
+    // ── Suggestions ──
+    // A listbox under the bar, in the same glass. The query is sent to the
+    // selected engine's own autocomplete endpoint; nothing is cached or kept.
+    const suggest = document.createElement('div');
+    suggest.id = 'koi-search-suggest';
+    suggest.setAttribute('role', 'listbox');
+    suggest.setAttribute('aria-label', 'Search suggestions');
+    form.appendChild(suggest);
+
+    const suggestState = {
+        items: [],
+        active: -1,
+        timer: 0,
+        token: 0,
+        pending: null,
+        controller: null
+    };
+
+    function runSearch(value) {
+        const query = String(value === undefined ? input.value : value).trim();
+        if (!query) { input.focus(); return; }
+        closeSuggest();
+        const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
+        window.location.assign(engine.url + encodeURIComponent(query));
+    }
+
+    function closeSuggest() {
+        window.clearTimeout(suggestState.timer);
+        suggestState.timer = 0;
+        cancelSuggestRequest();
+        suggestState.items = [];
+        suggestState.active = -1;
+        suggest.classList.remove('open');
+        suggest.textContent = '';
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+
+    function cancelSuggestRequest() {
+        if (suggestState.pending) {
+            suggestState.pending.cancel();
+            suggestState.pending = null;
+        }
+        if (suggestState.controller) {
+            suggestState.controller.abort();
+            suggestState.controller = null;
+        }
+    }
+
+    function setActiveSuggestion(index) {
+        const rows = suggest.children;
+        suggestState.active = index;
+        Array.prototype.forEach.call(rows, (row, position) => {
+            row.setAttribute('aria-selected', String(position === index));
+        });
+        if (index < 0 || !rows[index]) {
+            input.removeAttribute('aria-activedescendant');
+            return;
+        }
+        const row = rows[index];
+        input.setAttribute('aria-activedescendant', row.id);
+        // Keyboard selection should not scroll rows out of the glass.
+        if (row.offsetTop < suggest.scrollTop) {
+            suggest.scrollTop = row.offsetTop - 6;
+        } else if (row.offsetTop + row.offsetHeight > suggest.scrollTop + suggest.clientHeight) {
+            suggest.scrollTop = row.offsetTop + row.offsetHeight - suggest.clientHeight + 6;
+        }
+    }
+
+    function renderSuggest(query, items) {
+        suggest.textContent = '';
+        suggestState.items = items;
+        suggestState.active = -1;
+        if (!items.length) { closeSuggest(); return; }
+
+        items.forEach((text, index) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.id = 'koi-suggest-' + index;
+            row.className = 'koi-suggest-item';
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', 'false');
+            row.tabIndex = -1;
+
+            const glyph = document.createElement('span');
+            glyph.className = 'koi-suggest-icon';
+            glyph.innerHTML = SEARCH_ICON;
+
+            const label = document.createElement('span');
+            label.className = 'koi-suggest-label';
+            const at = text.toLowerCase().indexOf(query.toLowerCase());
+            if (at < 0) {
+                label.textContent = text;
+            } else {
+                const match = document.createElement('strong');
+                match.className = 'koi-suggest-match';
+                match.textContent = text.slice(at, at + query.length);
+                label.appendChild(document.createTextNode(text.slice(0, at)));
+                label.appendChild(match);
+                label.appendChild(document.createTextNode(text.slice(at + query.length)));
+            }
+
+            row.appendChild(glyph);
+            row.appendChild(label);
+            // Keep the caret in the input: no blur, so the panel stays open
+            // until the click actually lands.
+            row.addEventListener('pointerdown', event => event.preventDefault());
+            row.addEventListener('pointerenter', () => setActiveSuggestion(index));
+            row.addEventListener('click', () => {
+                input.value = text;
+                runSearch(text);
+            });
+            suggest.appendChild(row);
+        });
+
+        suggest.scrollTop = 0;
+        suggest.classList.add('open');
+        input.setAttribute('aria-expanded', 'true');
+    }
+
+    function cleanSuggestions(items) {
+        const seen = {};
+        const cleaned = [];
+        items.forEach(item => {
+            const text = String(item || '').replace(/\s+/g, ' ').trim();
+            const key = text.toLowerCase();
+            if (!text || seen[key]) return;
+            seen[key] = true;
+            cleaned.push(text);
+        });
+        return cleaned.slice(0, SUGGEST_LIMIT);
+    }
+
+    function loadSuggest(query) {
+        const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
+        const source = SUGGEST_SOURCES[engine.id] || SUGGEST_SOURCES.google;
+        const token = ++suggestState.token;
+        cancelSuggestRequest();
+
+        function deliver(payload) {
+            // A newer keystroke or engine change owns the panel now.
+            if (token !== suggestState.token) return;
+            suggestState.pending = null;
+            suggestState.controller = null;
+            if (input.value.trim() !== query) return;
+            renderSuggest(query, cleanSuggestions(source.parse(payload) || []));
+        }
+
+        if (CAN_FETCH_SUGGESTIONS) {
+            const controller = new AbortController();
+            suggestState.controller = controller;
+            fetchSuggestions(source, query, controller.signal)
+                .then(deliver)
+                .catch(error => {
+                    if (error && error.name === 'AbortError') return;
+                    deliver(null);
+                });
+        } else {
+            suggestState.pending = openJsonp(source.url(query), source.callbackName, deliver);
+        }
+    }
+
+    function scheduleSuggest() {
+        const query = input.value.trim();
+        window.clearTimeout(suggestState.timer);
+        suggestState.timer = 0;
+        if (!query) { closeSuggest(); return; }
+        suggestState.timer = window.setTimeout(() => {
+            suggestState.timer = 0;
+            loadSuggest(query);
+        }, SUGGEST_DELAY);
+    }
+
+    input.addEventListener('input', scheduleSuggest);
+    input.addEventListener('focus', () => {
+        // Coming back to a filled bar reopens what was already fetched.
+        if (!input.value.trim() || suggestState.items.length) return;
+        scheduleSuggest();
+    });
+
+    input.addEventListener('keydown', event => {
+        const count = suggest.children.length;
+        if (event.key === 'ArrowDown') {
+            if (!count) { scheduleSuggest(); return; }
+            event.preventDefault();
+            setActiveSuggestion(suggestState.active + 1 >= count ? 0 : suggestState.active + 1);
+        } else if (event.key === 'ArrowUp') {
+            if (!count) return;
+            event.preventDefault();
+            setActiveSuggestion(suggestState.active - 1 < 0 ? count - 1 : suggestState.active - 1);
+        } else if (event.key === 'Escape') {
+            if (!suggest.classList.contains('open')) return;
+            event.preventDefault();
+            closeSuggest();
+        } else if (event.key === 'Tab') {
+            closeSuggest();
+        } else if (event.key === 'Enter') {
+            const picked = suggestState.items[suggestState.active];
+            if (!picked) return;
+            event.preventDefault();
+            input.value = picked;
+            runSearch(picked);
+        }
+    });
+
+    form.addEventListener('focusout', event => {
+        if (event.relatedTarget && form.contains(event.relatedTarget)) return;
+        closeSuggest();
+    });
+
+    function onSuggestOutside(event) {
+        if (!suggest.classList.contains('open')) return;
+        if (form.contains(event.target)) return;
+        closeSuggest();
+    }
+    document.addEventListener('pointerdown', onSuggestOutside);
     // Above the canvas but below the greeting: one column keeps the spacing stable.
     (ensureTopStack() || document.body).appendChild(form);
 
@@ -486,9 +707,12 @@ export function createSearchBar({ config }) {
             choices[item.id].setAttribute('aria-checked', String(item.id === engine.id));
         });
         if (persist) writeSettings({ searchEngine: engine.id });
+        // Suggestions belong to the engine, so refetch for the current text.
+        if (input.value.trim()) scheduleSuggest(); else closeSuggest();
     }
 
     function openMenu() {
+        closeSuggest();
         menu.classList.add('open');
         toggle.setAttribute('aria-expanded', 'true');
         const selected = choices[config.searchEngine] || choices[ENGINES[0].id];
@@ -548,10 +772,7 @@ export function createSearchBar({ config }) {
 
     form.addEventListener('submit', event => {
         event.preventDefault();
-        const query = input.value.trim();
-        if (!query) { input.focus(); return; }
-        const engine = ENGINE_MAP[config.searchEngine] || ENGINES[0];
-        window.location.assign(engine.url + encodeURIComponent(query));
+        runSearch(input.value);
     });
 
     const offStorage = onSettingsChange(settings => {
@@ -566,7 +787,9 @@ export function createSearchBar({ config }) {
 
     function dispose() {
         offStorage();
+        closeSuggest();
         document.removeEventListener('pointerdown', onOutsidePointer);
+        document.removeEventListener('pointerdown', onSuggestOutside);
         document.removeEventListener('keydown', onDocumentKey);
         form.remove();
         style.remove();
