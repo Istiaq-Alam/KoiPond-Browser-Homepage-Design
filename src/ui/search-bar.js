@@ -127,7 +127,9 @@ async function fetchSuggestions(source, query, signal) {
     const body = await response.text();
     // A 1-byte or blank body (the engines do this for some inputs) is not JSON.
     if (!body.trim()) return [];
-    return source.parse(JSON.parse(body));
+    // Hand back the raw payload, exactly like the JSONP path: deliver() parses
+    // it once. Parsing here too fed the parser its own output ([] for Google).
+    return JSON.parse(body);
 }
 
 const CSS = `

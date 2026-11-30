@@ -53,6 +53,11 @@ the committed bundle, and stages it in a stable folder:
 
 ### Load the extension
 
+- **Chromium:** nothing to click. The installer packs the staged build and
+  registers it in Chromium's per-user external extensions folder, so it is
+  installed at startup and stays installed after the browser restarts. Open a
+  new tab with `Ctrl+T` / `Cmd+T`. If Chromium was open during the install,
+  close and reopen it once.
 - **Chrome, Edge, Brave, Vivaldi, Opera:** open `chrome://extensions` (Edge:
   `edge://extensions`), turn on **Developer mode**, click **Load unpacked**, and
   choose the staged folder above. Open a new tab with `Ctrl+T` / `Cmd+T`.
@@ -69,16 +74,17 @@ python3 install_homepage.py --extension --browser microsoft-edge
 ```
 
 Available ids are `google-chrome`, `chromium`, `microsoft-edge`, `brave`,
-`vivaldi` and `firefox`. If the browser is already running, close it before
-installing so Chromium can load the staged folder automatically.
+`vivaldi` and `firefox`.
 
-On Chromium, Edge, Brave and Vivaldi the installer can open the chosen browser
-with the staged extension already loaded (for that browser session), so its
-card appears in the extension panel. Google Chrome 137+ requires one **Load
-unpacked** confirmation for security reasons; the installer opens that browser's
-panel for the step. Firefox opens `about:debugging` for **Load Temporary
-Add-on**. For a permanent one-click install, publish to the Chrome Web Store as
-described below.
+Chromium's automatic install uses its own CRX packer (no signing tool or
+administrator rights), keeps the signing key next to the staged folder, and
+reuses it, so re-running the installer replaces the same extension instead of
+adding a second card. Edge, Brave and Vivaldi can open with the staged
+extension already loaded for that browser session. Google Chrome 137+ requires
+one **Load unpacked** confirmation for security reasons; the installer opens
+that browser's panel for the step. Firefox opens `about:debugging` for **Load
+Temporary Add-on**. For a permanent one-click install in every browser, publish
+to the Chrome Web Store as described below.
 
 The browser will ask to read your browsing history. It is used only for the
 recent-sites row; nothing is stored or sent anywhere. Sites already in your
@@ -102,6 +108,9 @@ otherwise use the unpacked steps above.
 
 - **Store install:** updates arrive on their own; Chrome checks the store every
   few hours and swaps in the new version.
+- **Chromium automatic install:** re-run the installer, then restart Chromium.
+  It packs the new build with the same signing key, so Chromium replaces the old
+  version and your name, shortcuts and settings survive.
 - **Unpacked install:** the extension cannot update itself — an unpacked copy has
   no update channel, so nothing inside it can install a newer build. Re-run the
   installer and reload the card:
@@ -126,8 +135,10 @@ name. Full detail: [`extension/README.md#updating`](extension/README.md#updating
 ### Uninstall the extension
 
 The installer includes an extension uninstaller that matches the install flow.
-It opens the extension panel, waits while you remove the card, and deletes only
-the folder carrying the installer marker:
+It deletes only the folder carrying the installer marker, the packed CRX and
+its signing key, and Chromium's external-extension registration; the card then
+disappears when the browser restarts. For a manual/marketplace card it opens the
+extension panel and waits while you remove it:
 
 If you already have the repository:
 

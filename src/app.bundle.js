@@ -3306,7 +3306,7 @@
     if (!response.ok) return [];
     const body = await response.text();
     if (!body.trim()) return [];
-    return source.parse(JSON.parse(body));
+    return JSON.parse(body);
   }
   var CSS4 = `
 #koi-search {

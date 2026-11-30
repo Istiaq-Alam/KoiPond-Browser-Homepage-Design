@@ -40,12 +40,14 @@ with `--browser`, for example:
 python3 install_homepage.py --extension --browser microsoft-edge
 ```
 
-Chromium, Edge, Brave and Vivaldi can launch with the staged folder already
-loaded, so the extension card appears in the panel without a manual load. Close
-the browser first; a running instance ignores the load flag. Google Chrome 137+
-ignores automatic unpacked loading for security; use the one-time **Load
-unpacked** confirmation there. Firefox opens `about:debugging` for **Load
-Temporary Add-on** instead.
+Chromium gets a permanent install: the installer packs the staged folder into a
+CRX and registers it in Chromium's per-user external extensions folder, so it is
+installed at startup and stays installed after restarts. Restart Chromium once if
+it was open during the install. Edge, Brave and Vivaldi can launch with the
+staged folder already loaded (for that session). Google Chrome 137+ ignores
+automatic unpacked loading for security; use the one-time **Load unpacked**
+confirmation there. Firefox opens `about:debugging` for **Load Temporary
+Add-on** instead.
 
 ## Website customizer
 

@@ -6,9 +6,10 @@ Two modes, asked at startup:
 
   * KoiPond-Browser-Homepage extension (the main target) — asks which installed
     browser should get it, stages it in a stable folder and opens only that
-    browser's extension page (or the Chrome Web Store listing once
-    EXTENSION_STORE_URL is filled in after publishing). Firefox uses its
-    temporary-add-on page.
+    browser. Chromium is registered as a per-user external extension, so it
+    stays installed after the browser restarts; the other browsers get the
+    extension page (or the Chrome Web Store listing once EXTENSION_STORE_URL is
+    filled in after publishing). Firefox uses its temporary-add-on page.
   * Local homepage — copies the pond to a stable install folder, serves it on a
     loopback HTTP port and points the browser's homepage and Home button at it,
     plus its new-tab page where the browser allows that.
@@ -39,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import hashlib
 import json
 import os
 import plistlib
@@ -46,6 +48,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tarfile
@@ -2221,13 +2224,14 @@ Options:
 Extension mode asks which installed browser should receive the extension, then
 stages dist/koi-pond-browser-homepage in a stable folder and opens only that
 browser. Pass --browser ID to skip the picker (for example --browser
-microsoft-edge). Chromium, Edge, Brave and Vivaldi can open with the staged
-extension already loaded; Google Chrome 137+ requires the one-time Load unpacked
-confirmation. Firefox opens about:debugging for Load Temporary Add-on. Set
-EXTENSION_STORE_URL near the top of this script after publishing to the Chrome
-Web Store to offer the one-click Chromium store install instead. The extension
-keeps working offline and requests browsing history only for the recent-sites
-row.
+microsoft-edge). Chromium is registered in its per-user external extensions
+folder, so it stays installed across restarts; Edge, Brave and Vivaldi can open
+with the staged extension already loaded for that session, and Google Chrome
+137+ requires the one-time Load unpacked confirmation. Firefox opens
+about:debugging for Load Temporary Add-on. Set EXTENSION_STORE_URL near the top
+of this script after publishing to the Chrome Web Store to offer the one-click
+Chromium store install instead. The extension keeps working offline and requests
+browsing history only for the recent-sites row.
 
 Homepage and Home button are ordinary profile settings you can change in the
 browser at any time. A tiny loopback-only static server gives the page one
@@ -2405,6 +2409,151 @@ def stage_extension(build):
     return dest
 
 
+# ---------------------------------------------------------------------------
+# Persistent install for Chromium
+# ---------------------------------------------------------------------------
+# Chromium on Linux and macOS reads "external" extensions from a per-user
+# folder. An external extension is installed at startup and stays installed, so
+# it survives closing the browser - unlike --load-extension, which only lasts
+# for one session. Chromium packs the staged folder into a CRX itself
+# (--pack-extension), so no signing tool is needed and the user's profile is
+# never touched while the browser is running.
+def crx_paths(dest):
+    """The CRX and signing key Chromium's packer writes next to a staged folder."""
+    dest = Path(dest)
+    return Path(str(dest) + ".crx"), Path(str(dest) + ".pem")
+
+
+def external_extensions_dir(bid):
+    return config_dir(bid) / "External Extensions"
+
+
+def external_crx_supported(bid):
+    """Only real Chromium has the per-user external extensions folder.
+
+    Google Chrome reads only the system-wide folder on Linux, and the other
+    Chromium browsers did not adopt Chromium's per-user path, so they keep the
+    existing one-session behaviour.
+    """
+    return bid == "chromium" and (IS_LINUX or IS_MAC)
+
+
+def _crx_varint(blob, index):
+    value = 0
+    shift = 0
+    while index < len(blob):
+        byte = blob[index]
+        index += 1
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value, index
+        shift += 7
+    raise ValueError("truncated CRX header")
+
+
+def _crx_fields(blob):
+    index = 0
+    while index < len(blob):
+        key, index = _crx_varint(blob, index)
+        number, wire = key >> 3, key & 7
+        if wire == 2:
+            length, index = _crx_varint(blob, index)
+            yield number, blob[index:index + length]
+            index += length
+        elif wire == 0:
+            value, index = _crx_varint(blob, index)
+            yield number, value
+        else:
+            raise ValueError("unsupported CRX header")
+
+
+def crx_extension_id(path):
+    """The 32-letter id Chromium derives from a CRX's signing key."""
+    try:
+        data = Path(path).read_bytes()
+        if len(data) < 12 or data[:4] != b"Cr24":
+            return ""
+        version, header_len = struct.unpack("<II", data[4:12])
+        if version != 3:
+            return ""
+        for number, proof in _crx_fields(data[12:12 + header_len]):
+            if number != 2:  # sha256_with_rsa
+                continue
+            for field, value in _crx_fields(proof):
+                if field == 1 and value:  # public_key
+                    digest = hashlib.sha256(value).hexdigest()[:32]
+                    return "".join(chr(ord("a") + int(c, 16)) for c in digest)
+    except (OSError, ValueError, struct.error):
+        pass
+    return ""
+
+
+def pack_extension(browser_bin, dest):
+    """Pack the staged folder into a signed CRX with Chromium itself.
+
+    The .pem next to the folder is reused, so reinstalling a newer version
+    keeps the same extension id and replaces the old copy instead of leaving a
+    second card behind.
+    """
+    if not browser_bin:
+        return None
+    crx, key = crx_paths(dest)
+    command = [browser_bin, "--no-message-box", "--pack-extension=%s" % dest]
+    if key.is_file():
+        command.insert(1, "--pack-extension-key=%s" % key)
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=180, **no_window_kwargs())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    ext_id = crx_extension_id(crx) if crx.is_file() else ""
+    if not ext_id:
+        return None
+    if not IS_WIN:
+        try:
+            key.chmod(0o600)  # the signing key should not be world-readable
+        except OSError:
+            pass
+    return {"crx": crx, "key": key, "id": ext_id}
+
+
+def install_external_extension(bid, packed, version):
+    folder = external_extensions_dir(bid)
+    path = folder / (packed["id"] + ".json")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "external_crx": str(packed["crx"]),
+            "external_version": version,
+        }, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        warn("Could not register the extension with %s (%s)."
+             % (SPECS[bid]["name"], exc))
+        return None
+    return path
+
+
+def external_registration_files(dests):
+    """JSON files that point Chromium at one of our staged CRX builds."""
+    crx_files = {str(crx_paths(dest)[0]) for dest in dests}
+    found = []
+    for bid in BROWSER_ORDER:
+        if SPECS[bid]["kind"] != "chromium":
+            continue
+        folder = external_extensions_dir(bid)
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if str(data.get("external_crx") or "") in crx_files:
+                found.append(path)
+    return found
+
+
 def open_browser_url(entry, url):
     """Open a URL in one specific browser, never the desktop default."""
     if not entry or not entry.get("bin"):
@@ -2412,6 +2561,20 @@ def open_browser_url(entry, url):
     kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
     try:
         subprocess.Popen([entry["bin"], url],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **kwargs)
+        return True
+    except OSError:
+        return False
+
+
+def launch_browser(entry):
+    """Start the browser normally; its first tab is the new-tab page."""
+    if not entry or not entry.get("bin"):
+        return False
+    kwargs = {"creationflags": 0x00000008} if IS_WIN else {"start_new_session": True}
+    try:
+        subprocess.Popen([entry["bin"]],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **kwargs)
         return True
@@ -2524,8 +2687,11 @@ def uninstall_extension():
                  if path.is_dir() and (path / EXTENSION_MARKER).is_file()]
     unmarked = [path for path in candidates
                 if path.is_dir() and path not in removable]
+    registrations = external_registration_files(candidates)
+    packages = [path for dest in candidates for path in crx_paths(dest)
+                if path.is_file()]
 
-    if not removable and not unmarked:
+    if not removable and not unmarked and not registrations and not packages:
         ok("No staged extension folder was found.")
         note("If the extension card is still in the browser, remove it in the extension panel.")
         return
@@ -2535,7 +2701,14 @@ def uninstall_extension():
         pad_line("Files          remove %s" % path)
     for path in unmarked:
         pad_line("Folder         keep %s (no installer marker)" % path)
-    pad_line("Browser card   remove KoiPond-Browser-Homepage manually")
+    for path in packages:
+        pad_line("Package        remove %s" % path.name)
+    for path in registrations:
+        pad_line("Registration   remove %s" % path)
+    if registrations:
+        pad_line("Browser card   disappears when the browser restarts")
+    else:
+        pad_line("Browser card   remove KoiPond-Browser-Homepage manually")
     panel_bottom()
 
     if not ARGS.yes and not ARGS.dry_run:
@@ -2550,8 +2723,8 @@ def uninstall_extension():
             say("  Cancelled. Nothing was changed.")
             return
 
-    if (removable and not ARGS.dry_run and not ARGS.yes and not ARGS.no_open
-            and sys.stdin.isatty()):
+    if (removable and not registrations and not ARGS.dry_run and not ARGS.yes
+            and not ARGS.no_open and sys.stdin.isatty()):
         say("")
         note("Remove the KoiPond-Browser-Homepage card in the browser's extension panel first.")
         try:
@@ -2577,20 +2750,35 @@ def uninstall_extension():
             ok("Removed %s." % path)
         except OSError as exc:
             warn("Could not remove %s (%s)." % (path, exc))
+    for path in packages + registrations:
+        if ARGS.dry_run:
+            note("[dry-run] would remove %s" % path)
+            continue
+        try:
+            path.unlink()
+            ok("Removed %s." % path)
+        except OSError as exc:
+            warn("Could not remove %s (%s)." % (path, exc))
 
     say("")
     if ARGS.dry_run:
         note("[dry-run] nothing was changed.")
     else:
         panel_top("Extension uninstalled")
-        pad_line("Browser card   remove it in the extension panel if still listed")
+        if registrations:
+            pad_line("Browser card   disappears when the browser restarts")
+        else:
+            pad_line("Browser card   remove it in the extension panel if still listed")
         if removable:
             pad_line("Files          staged folder removed")
         else:
             pad_line("Files          kept (no installer marker)")
         panel_bottom()
         say("")
-        note("Open a new tab afterwards; the browser's normal new-tab page returns.")
+        if registrations:
+            note("Restart the browser; its normal new-tab page comes back.")
+        else:
+            note("Open a new tab afterwards; the browser's normal new-tab page returns.")
     say("")
 
 
@@ -2614,12 +2802,33 @@ def install_extension():
     version = extension_version(build) if has_build else "unknown"
     dest = stage_extension(build) if has_build else extension_dest()
     store = EXTENSION_STORE_URL.strip()
+    running = browser_running(browser["id"])
+
+    # Chromium is installed permanently through its per-user external
+    # extensions folder. The other browsers keep the existing one-session load
+    # (or the store listing, once EXTENSION_STORE_URL is filled in).
+    external = None
+    if has_build and not store and external_crx_supported(browser["id"]):
+        if ARGS.dry_run:
+            note("[dry-run] would pack %s and register it with %s" % (dest, spec["name"]))
+            external = {"path": None, "packed": None}
+        else:
+            step("Registering the extension with " + spec["name"])
+            packed = pack_extension(browser.get("bin"), dest)
+            if packed:
+                path = install_external_extension(browser["id"], packed, version)
+                if path:
+                    external = {"path": path, "packed": packed}
+            if not external:
+                note("The staged build could not be packed; falling back to a one-session load.")
 
     step("Extension ready")
     panel_top("Extension install target")
     pad_line("Browser        " + spec["name"])
     pad_line("Version        " + version)
     pad_line("Build folder   " + str(dest))
+    if external:
+        pad_line("Install        permanent (survives restarts)")
     if store and spec["kind"] == "chromium":
         pad_line("Store          " + store)
     panel_bottom()
@@ -2639,6 +2848,22 @@ def install_extension():
         say("")
         note("Firefox asks for browsing history; it is used only for the recent-sites row.")
         note("For a permanent install, use a signed Firefox build.")
+    elif external:
+        note("This install targets %s only; no other browser is opened." % spec["name"])
+        note("The extension is registered with %s; it stays installed after restarts."
+             % spec["name"])
+        say("")
+        panel_top("KoiPond-Browser-Homepage is installed")
+        pad_line("New tab        open a new tab (Ctrl/Cmd+T)")
+        pad_line("Settings       click the toolbar icon")
+        pad_line("Uninstall      python3 install_homepage.py --uninstall-extension")
+        panel_bottom()
+        say("")
+        note("The browser asks for browsing history; it is used only for the recent-sites row.")
+        if running:
+            note("Close and reopen %s to finish the install." % spec["name"])
+        else:
+            note("Open a new tab; the pond is already the new-tab page.")
     else:
         note("This install targets %s only; no other browser is opened." % spec["name"])
         if store:
@@ -2661,12 +2886,20 @@ def install_extension():
         note("If the extension was already loaded, click Reload on its card after staging.")
         note("Remove it later with: python3 install_homepage.py --uninstall-extension")
 
-    if store and spec["kind"] == "chromium" and not ARGS.dry_run and not ARGS.no_open:
-        if not open_browser_url(browser, store):
-            note("Could not open the store in %s; open it by hand." % spec["name"])
-    if not ARGS.dry_run and not ARGS.no_open and sys.stdin.isatty() and sys.stdout.isatty():
-        say("")
-        launch_browser_with_extension(dest, browser)
+    if external:
+        if not ARGS.dry_run and not ARGS.no_open:
+            say("")
+            if running:
+                note("Close and reopen %s, then open a new tab." % spec["name"])
+            elif launch_browser(browser):
+                ok("Opened %s on the new tab page." % spec["name"])
+    else:
+        if store and spec["kind"] == "chromium" and not ARGS.dry_run and not ARGS.no_open:
+            if not open_browser_url(browser, store):
+                note("Could not open the store in %s; open it by hand." % spec["name"])
+        if not ARGS.dry_run and not ARGS.no_open and sys.stdin.isatty() and sys.stdout.isatty():
+            say("")
+            launch_browser_with_extension(dest, browser)
     if ARGS.dry_run:
         note("[dry-run] nothing was changed.")
 
