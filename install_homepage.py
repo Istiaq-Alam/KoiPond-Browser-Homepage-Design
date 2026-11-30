@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -55,6 +56,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from pathlib import Path, PurePosixPath
 
 # ---------------------------------------------------------------------------
@@ -2488,7 +2490,22 @@ def crx_extension_id(path):
     return ""
 
 
-def pack_extension(browser_bin, dest):
+def crx_manifest(path):
+    """The manifest inside a CRX, or {} when the file is not a CRX."""
+    try:
+        data = Path(path).read_bytes()
+        if len(data) < 12 or data[:4] != b"Cr24":
+            return {}
+        version, header_len = struct.unpack("<II", data[4:12])
+        if version != 3:
+            return {}
+        with zipfile.ZipFile(io.BytesIO(data[12 + header_len:])) as archive:
+            return json.loads(archive.read("manifest.json").decode("utf-8"))
+    except (KeyError, OSError, ValueError, struct.error, zipfile.BadZipFile):
+        return {}
+
+
+def pack_extension(browser_bin, dest, version):
     """Pack the staged folder into a signed CRX with Chromium itself.
 
     The .pem next to the folder is reused, so reinstalling a newer version
@@ -2508,7 +2525,7 @@ def pack_extension(browser_bin, dest):
     except (OSError, subprocess.SubprocessError):
         return None
     ext_id = crx_extension_id(crx) if crx.is_file() else ""
-    if not ext_id:
+    if not ext_id or str(crx_manifest(crx).get("version", "")) != str(version):
         return None
     if not IS_WIN:
         try:
@@ -2814,7 +2831,7 @@ def install_extension():
             external = {"path": None, "packed": None}
         else:
             step("Registering the extension with " + spec["name"])
-            packed = pack_extension(browser.get("bin"), dest)
+            packed = pack_extension(browser.get("bin"), dest, version)
             if packed:
                 path = install_external_extension(browser["id"], packed, version)
                 if path:
