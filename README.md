@@ -12,11 +12,7 @@ is what GitHub Pages serves at the root (`index.html`), for sharing and for the
 portfolio listing: the preview image with an **Install the extension** button,
 the one-line commands for macOS/Linux and Windows, and a short feature list.
 
-The pond itself lives at `pond.html`, so the new tab never shows an install
-prompt or any project chrome. `pond.html` is the page the extension build derives     
-its own `index.html` from, and the page Wallpaper Engine loads. The old
-`preview.html` address redirects to the root, and the landing page is not copied
-into the extension zip.
+The pond itself lives at `pond.html`, so the new tab never shows an install prompt or any project chrome. `pond.html` is the page the extension build derives its own `index.html` from, and the page Wallpaper Engine loads. The old `preview.html` address redirects to the root, and the landing page is not copied into the extension zip.
 
 ## Install
 
